@@ -528,11 +528,13 @@ export function ChallengeInterface({
       .catch(() => {});
   }, [lessonId, courseId, challengeKind, courseSlug, lessonSlug]);
 
+  // A run in flight stays in flight: its result still arrives, so the Output
+  // tab keeps saying so.
   const handleClearOutput = useCallback(() => {
     setServiceFailure(null);
     setChallengeState((prev) => ({
       ...prev,
-      status: "idle",
+      status: prev.status === "running" ? "running" : "idle",
       executionResult: null,
     }));
   }, []);
@@ -575,10 +577,10 @@ export function ChallengeInterface({
     editorHandle.current?.clearMarkers();
     resetEditorStorage(lessonId, storageScope, userId);
     setServiceFailure(null);
-    setChallengeState({
-      status: "idle",
+    setChallengeState((prev) => ({
+      status: prev.status === "running" ? "running" : "idle",
       executionResult: null,
-    });
+    }));
   }, [initialCode, lessonId, storageScope, userId, isComplete, replaceCode]);
 
   const completeLesson = useCallback(() => {
@@ -840,7 +842,11 @@ export function ChallengeInterface({
                 onAvailabilityChange={setTutorAvailable}
                 onApply={replaceCode}
                 disabled={isComplete}
-                solutionPassed={challengeState.status === "success"}
+                // The last result decides, not the in-flight state: a re-run of
+                // a passing solution must not reopen the billed Propose turn.
+                solutionPassed={
+                  challengeState.executionResult?.success === true
+                }
                 hasRunTests={hasRunTests || isComplete}
                 hasFailedRun={hasFailedRun}
                 onNudgeShown={() =>
