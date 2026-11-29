@@ -161,6 +161,43 @@ const EXPANDS_AFTER_DOLLAR = /[A-Za-z0-9_{@*#?$!'"-]/;
 // Unquoted brace expansion (`{a,b}`, `{1..3}`) or a glob (`*`, `?`, `[…]`).
 const BRACE_OR_GLOB = /\{[^{}]*(,|\.\.)[^{}]*\}|[*?]|\[[^\]]+\]/;
 
+// One shell word starting at `i`, for a redirect target: quotes removed, and
+// marked when the shell builds part of it.
+function readTargetWord(src, i) {
+  let value = "";
+  let marked = false;
+  let plain = "";
+  while (i < src.length && !/[\s;&|()<>]/.test(src[i])) {
+    const c = src[i];
+    if (c === "'") {
+      const end = src.indexOf("'", i + 1);
+      value += end < 0 ? src.slice(i + 1) : src.slice(i + 1, end);
+      i = end < 0 ? src.length : end + 1;
+    } else if (c === '"') {
+      i++;
+      while (i < src.length && src[i] !== '"') {
+        if (src[i] === "\\" && i + 1 < src.length) {
+          value += src[i + 1];
+          i += 2;
+          continue;
+        }
+        if (src[i] === "$" || src[i] === "`") marked = true;
+        value += src[i++];
+      }
+      i++;
+    } else if (c === "\\") {
+      value += src[i + 1] ?? "";
+      i += 2;
+    } else {
+      if (c === "$" || c === "`") marked = true;
+      value += c;
+      plain += c;
+      i++;
+    }
+  }
+  return { value, marked: marked || BRACE_OR_GLOB.test(plain), end: i };
+}
+
 // Lex into words and separators. Collect command substitutions for recursion.
 // Each word is marked when the shell builds part of it at run time: a
 // substitution, a variable, `$'…'`/`$"…"`, a brace expansion or a glob. The
@@ -289,9 +326,20 @@ function lex(src) {
         i = d.next;
         continue;
       }
-      // Read and drop the redirection target.
+      // Read the redirection target. A write (`>`, `>>`, `>|`, `&>`, `<>`)
+      // to a file is kept for the guards; an fd copy (`>&2`, `2>&1`), a read
+      // (`<`) and a here-string (`<<<`) are not.
       while (i < src.length && (src[i] === " " || src[i] === "\t")) i++;
-      while (i < src.length && !/[\s;&|()<>]/.test(src[i])) i++;
+      const target = readTargetWord(src, i);
+      i = target.end;
+      const fdCopy = op.endsWith("&") && /^(\d+|-)$/.test(target.value);
+      if (op.includes(">") && !fdCopy && target.value !== "")
+        items.push({
+          type: "redirect",
+          op,
+          value: target.value,
+          marked: target.marked,
+        });
       continue;
     }
 
@@ -583,13 +631,17 @@ export function commands(command, depth = 0) {
   const { items, subs, unbalanced } = lex(source);
   const out = [];
   let words = [];
+  let redirects = [];
   const flush = () => {
+    if (!words.length && redirects.length)
+      out.push({ argv: [], marks: [], assigns: [], redirects });
     if (words.length) {
       const values = words.map((w) => w.value);
       const top = stripWrappers(values);
       top.marks = words
         .slice(values.length - top.argv.length)
         .map((w) => w.marked);
+      top.redirects = redirects;
       for (const cmd of tails(top)) {
         out.push(cmd);
         const [head, ...rest] = cmd.argv;
@@ -613,9 +665,11 @@ export function commands(command, depth = 0) {
       }
     }
     words = [];
+    redirects = [];
   };
   for (const item of items) {
     if (item.type === "op") flush();
+    else if (item.type === "redirect") redirects.push(item);
     else words.push(item);
   }
   flush();

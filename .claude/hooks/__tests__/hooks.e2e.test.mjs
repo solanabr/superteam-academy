@@ -288,13 +288,19 @@ test("settings.json runs one guard hook on every Bash call, failing closed", () 
   );
   // An `if` filter is matched against argv, case-sensitively: a heredoc body,
   // an upper-case name or a glob would skip the guards. So there is none.
-  assert.equal(hooks.length, 1);
-  const [h] = hooks;
-  assert.equal(h.matcher, "Bash");
-  assert.equal(h.type, "command");
-  assert.equal(h.if, undefined);
-  assert.equal(h.onFailure, "block");
-  assert.match(h.command, /\$CLAUDE_PROJECT_DIR\/\.claude\/hooks\/guard\.mjs/);
+  assert.deepEqual(
+    hooks.map((h) => h.matcher),
+    ["Bash", "Edit|Write|MultiEdit|NotebookEdit"]
+  );
+  for (const h of hooks) {
+    assert.equal(h.type, "command");
+    assert.equal(h.if, undefined);
+    assert.equal(h.onFailure, "block");
+    assert.match(
+      h.command,
+      /\$CLAUDE_PROJECT_DIR\/\.claude\/hooks\/guard\.mjs/
+    );
+  }
   assert.ok(fs.existsSync(path.join(hooksDir, "guard.mjs")));
 });
 
