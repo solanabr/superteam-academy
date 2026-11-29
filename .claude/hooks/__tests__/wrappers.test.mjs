@@ -345,6 +345,8 @@ test("anchor program writes follow the Helius rule", () => {
   assert.equal(solana("anchor build").allow, true);
   assert.equal(solana("anchor idl fetch P").allow, true);
   assert.equal(solana("anchor test --provider.cluster localnet").allow, true);
+  // A test that deploys nothing (the review's round-2 nit).
+  assert.equal(solana("anchor test --skip-deploy").allow, true);
   for (const command of [
     "anchor deploy --provider.cluster devnet",
     "anchor deploy --provider.cluster https://api.devnet.solana.com",
@@ -353,7 +355,6 @@ test("anchor program writes follow the Helius rule", () => {
     // The cluster must be on the command line: Anchor.toml is not trusted.
     "anchor deploy",
     "anchor test",
-    "anchor test --skip-deploy",
     "anchor run deploy",
     `cd other && anchor deploy --provider.cluster ${HELIUS}`,
   ])

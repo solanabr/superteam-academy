@@ -230,3 +230,65 @@ test("wrappers are read option by option, and privilege commands are refused", (
   ])
     assert.equal(run(command).allow, false, command);
 });
+
+// Round 3: the review of 1c58f488, plus the same-day ST Cloud items.
+test("round 3: code strings, aliases, HOME, gh repo sync, xargs and fd-fed shells", () => {
+  const denied = [
+    // Code strings in programs outside the inline-code list.
+    `awk 'BEGIN{system("git push origin HEAD:main")}'`,
+    "sqlite3 :memory: '.shell git push origin HEAD:main'",
+    "vim -es -c '!git push origin HEAD:main' -c q",
+    "make --eval='x: ; git push origin HEAD:main' x",
+    "tmux new-session -d 'git push origin HEAD:main'",
+    "git rebase -x 'git push origin HEAD:main' HEAD~1",
+    // Split and escaped words inside code strings.
+    `awk 'BEGIN{system("gi" "t push origin HEAD:main")}'`,
+    "sqlite3 :memory: '.shell gi\\t push origin HEAD:main'",
+    `vim -es -c '!gi""t push origin HEAD:main'`,
+    `node -e "require('child_process').execSync('gi'+'t push origin HEAD:main')"`,
+    `osascript -e 'do shell script "gi" & "t push origin HEAD:main"'`,
+    `python3 -c "import os; os.system('gi' 't push origin HEAD:main')"`,
+    // Aliases.
+    "shopt -s expand_aliases\nalias g=git\ng push origin HEAD:main",
+    "alias g=git; g push origin HEAD:main",
+    // HOME and config folders for git and gh.
+    "HOME=/tmp/h git p",
+    "mkdir -p /tmp/h && printf '[alias]\\n\\tp = !git push origin HEAD:main\\n' > /tmp/h/.gitconfig && HOME=/tmp/h git p",
+    "export HOME=/tmp/h; git p",
+    "XDG_CONFIG_HOME=/tmp/x git log",
+    "ZDOTDIR=/tmp/z git log",
+    "HOME=/tmp/h gh pr list",
+    "GH_CONFIG_DIR=/tmp/x gh pr list",
+    "export GH_CONFIG_DIR=/tmp/x; gh pr list",
+    // gh repo sync.
+    "gh repo sync solanabr/superteam-academy --source someone/fork --branch main --force",
+    "gh repo sync",
+    // xargs: an allow list only.
+    "echo git push origin HEAD:main | xargs arch -arm64",
+    "echo git push origin HEAD:main | xargs taskpolicy -c utility",
+    "echo git push origin HEAD:main | xargs nohup",
+    // Shells fed by a process substitution or another fd.
+    "bash < <(echo git push origin HEAD:main)",
+    "bash -s < <(printf 'git push origin HEAD:main')",
+    "exec 3< <(echo git push origin HEAD:main); bash <&3",
+  ];
+  for (const command of denied)
+    assert.equal(run(command).allow, false, `let through: ${command}`);
+
+  const allowed = [
+    "gh pr checks 1 | awk -F'\\t' '{print $1}'",
+    "git log --oneline | sed -n '1,5p'",
+    "awk '{print length($0)}' x.txt",
+    "git ls-files | xargs prettier --check",
+    "git ls-files | xargs grep -l TODO",
+    'git commit -m "fix: say git push origin main"',
+    'gh api -X PATCH repos/o/r/issues/1 -f body="run git push origin main"',
+    'gh pr create --title t --body "git push origin HEAD:main"',
+    "sh -c 'git status'",
+    "anchor test --skip-deploy",
+    "export FOO=1; git status",
+    "gh repo view",
+  ];
+  for (const command of allowed)
+    assert.deepEqual(run(command), { allow: true }, command);
+});

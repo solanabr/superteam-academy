@@ -51,6 +51,10 @@ const PUSH_CONFIG_REASON =
   "Blocked: don't set alias.*, remote.*.push or push.default here. They change what a later git command or push does.";
 
 const GIT_CONFIG_ENV = /^GIT_CONFIG(_|$)/;
+// Variables that move where git reads its global config (and so its aliases).
+const CONFIG_HOME_ENV = /^(HOME|ZDOTDIR|XDG_CONFIG_HOME)$/;
+const CONFIG_HOME_REASON =
+  "Blocked: changing HOME or XDG_CONFIG_HOME for git points it at another global config (aliases, push targets) the guard can't see. Run git with the session's own HOME.";
 // Settings and env vars that name a program git runs, even on a "read".
 const PROGRAM_KEY =
   /^(core\.(fsmonitor|pager|sshcommand|editor|hookspath|askpass)|diff\.external|diff\..+\.(textconv|command)|merge\..+\.driver|filter\..+\.(clean|smudge|process)|gpg(\..+)?\.program|credential(\..+)?\.helper|sequence\.editor|pager\..+|uploadpack\.packobjectshook|include(if\..+)?\.path)$/i;
@@ -322,6 +326,11 @@ export function decide(
       return deny(GIT_CONFIG_ENV_REASON);
     if (
       toolName(argv[0] ?? "") === "git" &&
+      assigns.some((a) => CONFIG_HOME_ENV.test(a.split("=")[0]))
+    )
+      return deny(CONFIG_HOME_REASON);
+    if (
+      toolName(argv[0] ?? "") === "git" &&
       assigns.some((a) => {
         const [key, ...value] = a.split("=");
         return PROGRAM_ENV.test(key) && !safeProgram(key, value.join("="));
@@ -333,6 +342,11 @@ export function decide(
         return deny(IDENTITY_REASON);
       if (argv.slice(1).some((a) => GIT_CONFIG_ENV.test(a.split("=")[0])))
         return deny(GIT_CONFIG_ENV_REASON);
+      if (
+        list.some(({ argv: other }) => toolName(other[0] ?? "") === "git") &&
+        argv.slice(1).some((a) => CONFIG_HOME_ENV.test(a.split("=")[0]))
+      )
+        return deny(CONFIG_HOME_REASON);
       if (
         /(^|[^\w-])git(?=$|[^\w-])/i.test(raw) &&
         argv.slice(1).some((a) => {

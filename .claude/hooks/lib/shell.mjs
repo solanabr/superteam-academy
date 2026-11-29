@@ -690,6 +690,10 @@ export const HIDDEN = {
     "Blocked: a shell function hides the command it runs from the guard. Run the command directly.",
   depth:
     "Blocked: the command nests more substitutions or shell strings than the guard reads. Write it more simply.",
+  alias:
+    "Blocked: a shell alias hides the command it runs from the guard. Run the command directly.",
+  codeString:
+    "Blocked: this passes a code string that names a guarded tool to a program that can run it, which the guard can't read. Run the command directly.",
 };
 
 // A shell with no -c string and no script file operand (or with -s, -, or
@@ -713,9 +717,35 @@ function shellReadsStdin(argv) {
   return true;
 }
 
-// xargs builds the command it runs from its input, so any xargs whose command
-// line holds a guarded tool, a shell, eval or a runner, or whose utility is
-// itself built (a placeholder, a brace, an expansion), hides that command.
+// xargs builds the command it runs from its input. When the line names a
+// guarded tool, xargs may run only a utility on this list, written literally.
+const XARGS_SAFE = new Set([
+  "prettier",
+  "eslint",
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "cat",
+  "wc",
+  "ls",
+  "stat",
+  "file",
+  "head",
+  "tail",
+  "echo",
+  "printf",
+  "basename",
+  "dirname",
+  "realpath",
+  "shasum",
+  "sha256sum",
+  "md5",
+  "du",
+  "sort",
+  "uniq",
+  "jq",
+]);
 function xargsRunsHidden(argv, marks) {
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
@@ -724,19 +754,87 @@ function xargsRunsHidden(argv, marks) {
       continue;
     }
     if (a.startsWith("-")) continue;
-    if (marks[i] || /[{}]/.test(a)) return true;
-    return argv.slice(i).some((w) => {
-      const name = toolName(w);
-      return (
-        GUARDED.has(name) ||
-        SHELLS.has(name) ||
-        RUNNERS.has(name) ||
-        name === "eval" ||
-        INTERPRETER.test(name)
-      );
-    });
+    return marks[i] || !XARGS_SAFE.has(toolName(a));
   }
-  return false;
+  return false; // bare xargs runs echo
+}
+
+// Programs that run a code string: awk, sed, sqlite3, vim, make, tmux and the
+// like (interpreters have their own inline-code rule).
+const CODE_RUNNERS = new Set([
+  "awk",
+  "gawk",
+  "mawk",
+  "nawk",
+  "sed",
+  "gsed",
+  "sqlite3",
+  "vim",
+  "vi",
+  "nvim",
+  "ex",
+  "ed",
+  "emacs",
+  "make",
+  "gmake",
+  "tmux",
+  "screen",
+  "expect",
+  "gdb",
+  "lldb",
+  "parallel",
+  "at",
+  "batch",
+  "crontab",
+  "launchctl",
+  "open",
+  "osascript",
+]);
+// A word that looks like code rather than a name or a path.
+const CODE_LIKE = /[\s(){};|&$`"'<>]/;
+
+// Text with quote splices, escapes and string joins taken out, so `"gi" "t"`,
+// `gi\t`, `gi""t`, `'g'+'it'` and `"gi" & "t"` read as `git`.
+export function squash(text) {
+  return text
+    .replace(/(["'])\s*(?:\+|\.\.?|&|,|\|\|)?\s*(["'])/g, "")
+    .replace(/["'\\]/g, "");
+}
+
+// Positions whose value is message text for git and gh, not a command: commit,
+// tag and note messages, PR and issue titles and bodies, and gh api fields.
+const TEXT_FLAGS = {
+  git: new Set(["-m", "--message", "-t", "--template"]),
+  gh: new Set([
+    "-t",
+    "--title",
+    "-b",
+    "--body",
+    "-m",
+    "--message",
+    "-f",
+    "--raw-field",
+    "-F",
+    "--field",
+    "-q",
+    "--jq",
+    "--search",
+    "-S",
+  ]),
+};
+function textValueAt(name, argv) {
+  const flags = TEXT_FLAGS[name];
+  const at = new Set();
+  if (!flags) return at;
+  argv.forEach((a, k) => {
+    if (flags.has(a)) at.add(k + 1);
+    else if (
+      [...flags].some((f) => f.startsWith("--") && a.startsWith(`${f}=`))
+    )
+      at.add(k);
+    else if (/^-[mtbfFqS].+/.test(a) && flags.has(a.slice(0, 2))) at.add(k);
+  });
+  return at;
 }
 
 // Inline interpreter code: python -c, node/bun -e/--eval/-p/--print, ruby and
@@ -763,11 +861,12 @@ function inlineCode(name, argv) {
 // or interpreter running a script file stays allowed: its body is not checked.
 export function hiddenReason(command, words) {
   const raw = normalize(command);
-  const named = new RegExp(
-    `(^|[^\\w-])(${[...words].join("|")})(?=$|[^\\w-])`,
-    "i"
-  );
-  if (!named.test(raw)) return null;
+  const tools = [...words].join("|");
+  const named = new RegExp(`(^|[^\\w-])(${tools})(?=$|[^\\w-])`, "i");
+  const flatRaw = squash(raw);
+  if (!named.test(raw) && !named.test(flatRaw)) return null;
+  // A guarded tool and a subcommand inside one quoted argument: a command line.
+  const toolLine = new RegExp(`(^|[^\\w-])(${tools})\\s+[A-Za-z$]`, "i");
   if (definesFunction(raw)) return HIDDEN.function;
   for (const cmd of commands(raw)) {
     const { argv, marks } = cmd;
@@ -796,6 +895,32 @@ export function hiddenReason(command, words) {
         return HIDDEN.source;
     }
     if (inlineCode(name, argv)) return HIDDEN.inline;
+    if (name === "alias" && argv.slice(1).some((a) => a.includes("=")))
+      return HIDDEN.alias;
+    if (name === "shopt" && argv.includes("expand_aliases"))
+      return HIDDEN.alias;
+    if (TEXT_HEADS.has(name)) continue;
+    // A code string for a program that runs code, naming a guarded tool once
+    // quote splices, escapes and joins are taken out.
+    if (
+      CODE_RUNNERS.has(name) &&
+      argv.slice(1).some((a) => CODE_LIKE.test(a) && named.test(squash(a)))
+    )
+      return HIDDEN.codeString;
+    // Message text, and strings the parser already reads as commands (a -c or
+    // --command string, watch's argument), are not checked here.
+    const text = textValueAt(name, argv);
+    const parsed = (k) =>
+      /^-[a-z]*c[a-z]*$/.test(argv[k - 1] ?? "") ||
+      argv[k - 1] === "--command" ||
+      name === "watch";
+    if (
+      argv.some(
+        (a, k) =>
+          k > 0 && !text.has(k) && !parsed(k) && toolLine.test(squash(a))
+      )
+    )
+      return HIDDEN.codeString;
   }
   return null;
 }

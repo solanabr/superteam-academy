@@ -180,8 +180,7 @@ function anchorWrite(argv) {
   }
   const [sub, second] = positionals;
   if (sub === "idl") return ANCHOR_IDL_WRITES.has(second);
-  // Tests send transactions to the provider cluster even with --skip-deploy.
-  if (sub === "test") return true;
+  if (sub === "test") return !argv.includes("--skip-deploy");
   return ANCHOR_WRITES.has(sub);
 }
 
@@ -246,6 +245,7 @@ const SOLANA_READS = new Set([
 // Anchor subcommands that build or read. Deploy-like ones are handled apart.
 const ANCHOR_READS = new Set([
   "build",
+  "test", // reached only with --skip-deploy: a deploying test is a write
   "expand",
   "keys",
   "new",

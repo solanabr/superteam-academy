@@ -196,6 +196,11 @@ const API_FILE_REASON =
   "Blocked: an API write with a body from a file (--input, -F x=@file) can't be checked. Pass the fields inline with -f.";
 const GRAPHQL_REASON =
   "Blocked: GraphQL mutations, and queries read from a file, can't be checked. Use a gh subcommand or a REST read.";
+const CONFIG_HOME_ENV = /^(HOME|ZDOTDIR|XDG_CONFIG_HOME|GH_CONFIG_DIR)$/;
+const CONFIG_HOME_REASON =
+  "Blocked: changing HOME or the gh config folder points gh at other aliases and settings the guard can't see. Run gh with the session's own HOME.";
+const SYNC_REASON =
+  "Blocked: gh repo sync can reset a branch (main included) from another repo. Merge through a PR.";
 const BUILT_REASON =
   "Blocked: the shell builds this gh command, subcommand, flag, endpoint or method at run time, so the guard can't check it. Write it literally.";
 
@@ -422,8 +427,19 @@ export function decide(
   const raw = normalize(command);
   const hidden = hiddenReason(raw, ["gh"]);
   if (hidden) return deny(hidden);
-  for (const { argv, marks } of commands(raw)) {
-    if (toolName(argv[0] ?? "") !== "gh") continue;
+  const list = commands(raw);
+  const runsGh = list.some(({ argv }) => toolName(argv[0] ?? "") === "gh");
+  for (const { argv, marks, assigns } of list) {
+    const head = toolName(argv[0] ?? "");
+    if (
+      runsGh &&
+      ["export", "declare", "typeset", "setenv"].includes(head) &&
+      argv.slice(1).some((a) => CONFIG_HOME_ENV.test(a.split("=")[0]))
+    )
+      return deny(CONFIG_HOME_REASON);
+    if (head !== "gh") continue;
+    if (assigns.some((a) => CONFIG_HOME_ENV.test(a.split("=")[0])))
+      return deny(CONFIG_HOME_REASON);
     const args = argv.slice(1);
     const am = marks.slice(1);
     // The command and subcommand words, and every flag, must be literal.
@@ -432,6 +448,8 @@ export function decide(
     const command = (args[0] ?? "").toLowerCase();
     if (command === "alias" && ["set", "import"].includes(args[1]))
       return deny(ALIAS_REASON);
+    if (command === "repo" && (args[1] ?? "").toLowerCase() === "sync")
+      return deny(SYNC_REASON);
     if (command === "api") {
       const verdict = apiVerdict(args.slice(1), am.slice(1));
       if (verdict) return verdict;
