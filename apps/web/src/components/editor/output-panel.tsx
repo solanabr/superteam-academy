@@ -281,12 +281,16 @@ export function OutputPanel({
         className
       )}
     >
+      {/* Always mounted, so screen readers hear each message when it arrives:
+          the run in flight, then its result. */}
       <div role="status" className="sr-only">
-        {hasTestResults && !isRunning
-          ? allPassed
-            ? t("testsPassed")
-            : t("testsFailed")
-          : null}
+        {isRunning
+          ? (runningLabel ?? `${t("runCode")}...`)
+          : hasTestResults
+            ? allPassed
+              ? t("testsPassed")
+              : t("testsFailed")
+            : null}
       </div>
       <Tabs
         value={activeTab}
@@ -334,13 +338,10 @@ export function OutputPanel({
         <TabsContent value="output" className="m-0 flex-1 overflow-auto p-3">
           {isRunning ? (
             <div
-              role="status"
+              aria-hidden="true"
               className="flex items-center gap-2 text-sm text-text-3"
             >
-              <div
-                aria-hidden="true"
-                className="h-3 w-3 animate-spin rounded-full border-2 border-primary border-t-transparent"
-              />
+              <div className="h-3 w-3 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               {runningLabel ?? `${t("runCode")}...`}
             </div>
           ) : serviceFailure ? (

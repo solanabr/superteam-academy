@@ -12,6 +12,7 @@ import { ChallengeInterface } from "../challenge-interface";
 
 const h = vi.hoisted(() => ({
   buildProgram: vi.fn(),
+  solutionPassed: [] as boolean[],
 }));
 
 vi.mock("@/lib/build-server/client", () => ({ buildProgram: h.buildProgram }));
@@ -29,7 +30,10 @@ vi.mock("../code-editor", async () => {
 });
 
 vi.mock("../ai-partner/ai-partner-pane", () => ({
-  AiPartnerPane: () => null,
+  AiPartnerPane: (props: { solutionPassed?: boolean }) => {
+    h.solutionPassed.push(props.solutionPassed === true);
+    return null;
+  },
 }));
 
 const BUILDING = messages.lesson.buildingProgram;
@@ -91,19 +95,30 @@ function renderChallenge() {
 }
 
 const buildButton = () => screen.getByRole("button", { name: "Build" });
+const shown = () => screen.queryAllByText(BUILDING).length > 0;
+const announced = () =>
+  screen
+    .getAllByRole("status")
+    .map((el) => el.textContent)
+    .find((text) => text === BUILDING) ?? null;
 const outputTab = () => screen.getByRole("tab", { name: /^output$/i });
 const testsTab = () => screen.getByRole("tab", { name: /test cases/i });
 
 /** Click Build and wait until the build request is in flight. */
+// Waits for this click's own call: the runner defers it a tick, so a
+// count check that an earlier build already met lets it leak into the
+// next test.
 async function startBuild<T>(answer: Promise<T>) {
+  const calls = h.buildProgram.mock.calls.length;
   h.buildProgram.mockReturnValueOnce(answer);
   await waitFor(() => expect(buildButton()).not.toBeDisabled());
   fireEvent.click(buildButton());
-  await waitFor(() => expect(h.buildProgram).toHaveBeenCalled());
+  await waitFor(() => expect(h.buildProgram).toHaveBeenCalledTimes(calls + 1));
 }
 
 beforeEach(() => {
   h.buildProgram.mockReset();
+  h.solutionPassed.length = 0;
   resetAnalyticsEventDedupeForTests();
 });
 
@@ -115,17 +130,15 @@ describe("ChallengeInterface: build in flight", () => {
 
     await startBuild(answer.promise);
 
-    const message = await screen.findByText(BUILDING);
-    // Screen readers hear it: the message sits in a status region.
-    expect(message.closest('[role="status"]')).not.toBeNull();
+    await waitFor(() => expect(shown()).toBe(true));
+    // Screen readers hear it from the panel's always-mounted status region.
+    expect(announced()).toBe(BUILDING);
     expect(screen.queryByText(PLACEHOLDER)).not.toBeInTheDocument();
     // The Build button keeps its own spinner and stays locked.
     expect(buildButton()).toBeDisabled();
 
     answer.resolve(compiled);
-    await waitFor(() =>
-      expect(screen.queryByText(BUILDING)).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(shown()).toBe(false));
   });
 
   it.each([
@@ -140,12 +153,10 @@ describe("ChallengeInterface: build in flight", () => {
       renderChallenge();
 
       await startBuild(gate.promise.then(answer));
-      expect(await screen.findByText(BUILDING)).toBeInTheDocument();
+      await waitFor(() => expect(shown()).toBe(true));
 
       gate.resolve();
-      await waitFor(() =>
-        expect(screen.queryByText(BUILDING)).not.toBeInTheDocument()
-      );
+      await waitFor(() => expect(shown()).toBe(false));
       await waitFor(() => expect(buildButton()).not.toBeDisabled());
     }
   );
@@ -155,11 +166,11 @@ describe("ChallengeInterface: build in flight", () => {
     renderChallenge();
 
     await startBuild(answer.promise);
-    expect(await screen.findByText(BUILDING)).toBeInTheDocument();
+    await waitFor(() => expect(shown()).toBe(true));
     answer.resolve(unavailable);
 
     expect(await screen.findByText(UNAVAILABLE_COPY)).toBeInTheDocument();
-    expect(screen.queryByText(BUILDING)).not.toBeInTheDocument();
+    expect(shown()).toBe(false);
   });
 
   it("brings the Output tab forward when a build starts", async () => {
@@ -177,7 +188,68 @@ describe("ChallengeInterface: build in flight", () => {
     await waitFor(() =>
       expect(outputTab()).toHaveAttribute("aria-selected", "true")
     );
-    expect(screen.getByText(BUILDING)).toBeInTheDocument();
+    expect(shown()).toBe(true);
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+  });
+});
+
+describe("ChallengeInterface: build in flight, follow-ups", () => {
+  it("keeps a passing solution passed for the AI Partner during a re-run", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    await waitFor(() => expect(testsTab()).toHaveTextContent("1/1"), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(true));
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
+
+    const answer = deferred<typeof compiled>();
+    h.buildProgram.mockReturnValueOnce(answer.promise);
+    fireEvent.click(buildButton());
+    await waitFor(() => expect(shown()).toBe(true));
+    // In flight: the last result still decides, so Review stays and Propose
+    // (a billed turn) does not come back.
+    expect(h.solutionPassed.at(-1)).toBe(true);
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+  });
+
+  it("keeps the message through Clear while the build still runs", async () => {
+    const answer = deferred<typeof compileError>();
+    renderChallenge();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.a11y.clearOutput })
+    );
+    expect(shown()).toBe(true);
+
+    answer.resolve(compileError);
+    await waitFor(() => expect(shown()).toBe(false));
+  });
+
+  it("keeps the message through Reset while the build still runs", async () => {
+    const answer = deferred<typeof compileError>();
+    renderChallenge();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+
+    fireEvent.click(screen.getByLabelText("Reset Code"));
+    expect(shown()).toBe(true);
+
+    answer.resolve(compileError);
+    await waitFor(() => expect(shown()).toBe(false));
+  });
+
+  it("mounts the status region before the message arrives", async () => {
+    renderChallenge();
+    const regions = screen.getAllByRole("status");
+    expect(regions.some((el) => el.textContent === "")).toBe(true);
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(announced()).toBe(BUILDING));
     answer.resolve(compiled);
   });
 });

@@ -116,15 +116,17 @@ The access token lasts one hour. Run `walk session` again for a new one.
 ## Build stub
 
 The stub answers `GET /health` and `POST /build` in the shape of
-`docs/ARCHITECTURE.md` section 11. It compiles nothing. Every build fails. Put a
-marker in the editor, above the verification harness, to pick the diagnostics:
+`docs/ARCHITECTURE.md` section 11. It compiles nothing. A build fails unless the
+code asks for a pass. Put a marker in the editor, above the verification
+harness, to pick the answer:
 
-| Marker in the code | Diagnostics                                                 |
+| Marker in the code | Answer                                                      |
 | ------------------ | ----------------------------------------------------------- |
 | none               | One error and one warning in `/src/lib.rs`                  |
 | `// walk:verify`   | One error in the hidden verification file `/src/_verify.rs` |
 | `// walk:both`     | The `lib.rs` error and warning, and the hidden-file error   |
 | `// walk:none`     | A failed build with an empty `diagnostics` list             |
+| `// walk:pass`     | A successful build: every test row passes                   |
 
 Add `// walk:slow` next to any of them to hold the answer for 15 seconds, so the
 editor's in-flight state can be seen.
