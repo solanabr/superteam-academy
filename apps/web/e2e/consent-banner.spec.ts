@@ -49,4 +49,61 @@ test.describe("analytics consent banner", () => {
     await page.getByRole("button", { name: "Cookies and analytics" }).click();
     await expect(banner).toBeVisible();
   });
+
+  // First-time visitors land on /start, and the open banner must not hide its
+  // lowest control: the page leaves room for the banner, so the control scrolls
+  // clear of it. Measured at full scroll, as in start-mobile.spec.ts.
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 812 },
+  ]) {
+    test.describe(() => {
+      test.use({ viewport });
+
+      test(`${viewport.width}x${viewport.height}: the lowest /start control takes a tap with the banner open`, async ({
+        page,
+      }) => {
+        await page.goto("/en/start");
+        await expect(
+          page.getByRole("region", { name: "Analytics cookies" })
+        ).toBeVisible();
+        await expect(page.locator("main").last().locator("button")).toHaveCount(
+          3
+        );
+
+        const control = await page.evaluate(() => {
+          window.scrollTo({
+            top: document.documentElement.scrollHeight,
+            behavior: "instant",
+          });
+          const flow = [...document.querySelectorAll("main")].at(-1);
+          const last = [...(flow?.querySelectorAll("button, a") ?? [])]
+            .sort(
+              (a, b) =>
+                a.getBoundingClientRect().bottom -
+                b.getBoundingClientRect().bottom
+            )
+            .at(-1);
+          const banner = document.querySelector(
+            "section[aria-labelledby=analytics-consent-title]"
+          );
+          if (!last || !banner) return null;
+          const rect = last.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2
+          );
+          return {
+            bottom: rect.bottom,
+            bannerTop: banner.getBoundingClientRect().top,
+            tappable: !!hit && last.contains(hit),
+          };
+        });
+
+        expect(control, "control and banner should render").not.toBeNull();
+        expect(control!.tappable, "a tap should reach the control").toBe(true);
+        expect(control!.bottom).toBeLessThanOrEqual(control!.bannerTop);
+      });
+    });
+  }
 });

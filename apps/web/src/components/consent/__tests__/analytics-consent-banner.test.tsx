@@ -85,6 +85,20 @@ describe("AnalyticsConsentBanner", () => {
     expect(readConsent()).toBe("granted");
   });
 
+  it("reserves room at the bottom of the page while open, and frees it after a choice", async () => {
+    renderBanner();
+    await screen.findByText("Analytics cookies");
+    const reserve = () =>
+      document.documentElement.style.getPropertyValue(
+        "--consent-banner-reserve"
+      );
+
+    expect(reserve()).toMatch(/^\d+px$/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(reserve()).toBe("");
+  });
+
   it("speaks Portuguese on the pt-BR site", async () => {
     renderBanner("pt-BR", ptMessages as typeof messages);
     expect(await screen.findByText("Cookies de análise")).toBeTruthy();

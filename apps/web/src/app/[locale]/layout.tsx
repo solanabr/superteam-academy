@@ -56,7 +56,8 @@ export default async function LocaleLayout(props: LocaleLayoutProps) {
               four auth flows. No UI. */}
           <ReferralCapture />
           <AnalyticsProvider>
-            <div className="grid-bg flex min-h-screen flex-col bg-[var(--bg)]">
+            {/* The consent banner sets the bottom padding while it is open. */}
+            <div className="grid-bg flex min-h-screen flex-col bg-[var(--bg)] pb-[var(--consent-banner-reserve,0px)]">
               <Header />
               <main id="main-content" className="flex-1 pt-[var(--header-h)]">
                 {children}
