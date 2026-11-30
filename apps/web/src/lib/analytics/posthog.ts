@@ -120,6 +120,11 @@ export async function initPostHog(): Promise<void> {
       // captures: what runs is what this object says.
       advanced_disable_flags: true,
       capture_performance: { web_vitals: true },
+      // Autocapture still sends tag, classes, text and href, but no other
+      // attribute. A `title` or `aria-label` can hold a full wallet address
+      // (the user menu's copy button, the proof pill), and before_send only
+      // rewrites URLs and personal keys, not attribute values.
+      mask_all_element_attributes: true,
       // Replay stays off whatever the project settings say. The SDK checks this
       // before it honours the remote flag. The masking below only matters if
       // this line is ever removed; chat text carries `ph-no-capture`.

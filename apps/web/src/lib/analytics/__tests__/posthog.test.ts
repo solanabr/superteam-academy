@@ -52,6 +52,10 @@ describe("PostHog init options", () => {
     expect((await initOptions()).disable_session_recording).toBe(true);
   });
 
+  it("drops element attributes from autocapture, where an address can sit", async () => {
+    expect((await initOptions()).mask_all_element_attributes).toBe(true);
+  });
+
   it("masks inputs and blocks the editor if replay is ever turned on", async () => {
     expect((await initOptions()).session_recording).toEqual({
       maskAllInputs: true,
