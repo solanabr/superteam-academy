@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // A create clears the "forgotten on this page" mark for the next test.
+  // A create clears the forget mark (storage and memory) for the next test.
   createLabKeypair("user-1");
 });
 
@@ -139,13 +139,15 @@ describe("LabKeyNote", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forget key" }));
 
     expect(
-      await screen.findByText("There is no lab key in this browser.")
+      await screen.findByText(
+        "You removed your lab key. Create a new one to deploy."
+      )
     ).toBeInTheDocument();
     expect(localStorage.getItem(labKeypairStorageKey("user-1"))).toBeNull();
     expect(screen.queryByTestId("lab-key-address")).not.toBeInTheDocument();
   });
 
-  it("creates a new key on the next lab action after a forget", async () => {
+  it("creates a new key when the learner asks after a forget", async () => {
     renderNote();
     const before = await shownAddress();
     fireEvent.click(screen.getByRole("button", { name: "Forget this key" }));

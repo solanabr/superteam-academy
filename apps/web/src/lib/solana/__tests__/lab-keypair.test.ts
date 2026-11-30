@@ -5,6 +5,7 @@ import {
   LabKeyStorageError,
   createLabKeypair,
   forgetLabKeypair,
+  labKeypairForgottenKey,
   labKeypairStorageKey,
   readLabKeypair,
   readStoredLabSecret,
@@ -145,6 +146,45 @@ describe("lab keypair store", () => {
     expect(wasLabKeypairForgotten("user-1")).toBe(true);
     createLabKeypair("user-1");
     expect(wasLabKeypairForgotten("user-1")).toBe(false);
+  });
+
+  it("remembers a forget across a reload, until the next create", async () => {
+    createLabKeypair("user-1");
+    forgetLabKeypair("user-1");
+
+    // A reload: the page's memory is gone, the storage stays.
+    vi.resetModules();
+    const reloaded = await import("../lab-keypair");
+    expect(reloaded.wasLabKeypairForgotten("user-1")).toBe(true);
+    expect(reloaded.readLabKeypair("user-1")).toBeNull();
+
+    reloaded.createLabKeypair("user-1");
+    vi.resetModules();
+    const again = await import("../lab-keypair");
+    expect(again.wasLabKeypairForgotten("user-1")).toBe(false);
+    expect(again.readLabKeypair("user-1")).not.toBeNull();
+  });
+
+  it("writes the forget mark before it removes the key", () => {
+    createLabKeypair("user-1");
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem");
+
+    forgetLabKeypair("user-1");
+
+    // Another tab that sees the key gone must also see the mark, or it would
+    // make a new key by itself.
+    const mark = setItem.mock.calls.findIndex(
+      ([key]) => key === labKeypairForgottenKey("user-1")
+    );
+    const removal = removeItem.mock.calls.findIndex(
+      ([key]) => key === labKeypairStorageKey("user-1")
+    );
+    expect(mark).toBeGreaterThanOrEqual(0);
+    expect(removal).toBeGreaterThanOrEqual(0);
+    expect(setItem.mock.invocationCallOrder[mark]).toBeLessThan(
+      removeItem.mock.invocationCallOrder[removal] ?? 0
+    );
   });
 
   it("tells subscribers when a key is created or forgotten", () => {

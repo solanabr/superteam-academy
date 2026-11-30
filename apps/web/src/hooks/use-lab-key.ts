@@ -84,7 +84,8 @@ export function useLabKey(): LabKeyState {
     if (userId) forgetLabKeypair(userId);
   }, [userId]);
 
-  // First use. Not after a forget: the next lab action makes the new key.
+  // First use. Not after a forget, even after a reload: the learner asks for
+  // the new key ("Create a new lab key").
   useEffect(() => {
     if (!userId || keypair || wasLabKeypairForgotten(userId)) return;
     create();
