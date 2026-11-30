@@ -5,6 +5,12 @@
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+// Loading needs a stored analytics consent (`consent.ts`); these tests cover
+// what happens once the visitor has accepted.
+beforeAll(() => {
+  document.cookie = "stbr_consent=v1.granted; Path=/";
+});
+
 const TOKEN = "phc_pipeline";
 const STORAGE_KEY = `ph_${TOKEN}_posthog`;
 const SECRETS = [

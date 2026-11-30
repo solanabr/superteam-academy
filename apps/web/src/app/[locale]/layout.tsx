@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { locales, type Locale } from "@/lib/i18n/config";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { AnalyticsProvider } from "@/components/analytics/analytics-provider";
+import { AnalyticsConsentBanner } from "@/components/consent/analytics-consent-banner";
 import { AuthProvider } from "@/lib/auth/auth-provider";
 import { ReferralCapture } from "@/components/referrals/referral-capture";
 import { Header } from "@/components/layout/header";
@@ -66,6 +67,7 @@ export default async function LocaleLayout(props: LocaleLayoutProps) {
                   ride along with the (platform)-only overlays. */}
               <ToastContainer />
             </div>
+            <AnalyticsConsentBanner />
           </AnalyticsProvider>
         </AuthProvider>
       </NextIntlClientProvider>

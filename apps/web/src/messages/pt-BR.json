@@ -1921,5 +1921,15 @@
     "reauthActionGoogle": "Entrar com Google",
     "reauthActionGitHub": "Entrar com GitHub",
     "reauthStarting": "Redirecionando…"
+  },
+  "consent": {
+    "title": "Cookies de análise",
+    "body": "Usamos PostHog e Google Analytics para entender como o site é usado e melhorá-lo. Eles só são ativados se você aceitar, e você pode mudar sua escolha a qualquer momento em \"Cookies e análise\".",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "privacy": "Política de privacidade",
+    "footerLink": "Cookies e análise",
+    "settingsMeta": "Se o PostHog e o Google Analytics podem funcionar neste navegador.",
+    "settingsButton": "Mudar escolha"
   }
 }
