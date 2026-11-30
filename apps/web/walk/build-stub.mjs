@@ -11,7 +11,8 @@
 //   // walk:verify     one error in the hidden verification file /src/_verify.rs
 //   // walk:both       the lib.rs error and the hidden-file error
 //   // walk:none       a failed build with no diagnostics
-//   // walk:pass       a successful build, so every test row passes
+//   // walk:pass       a successful build, so every test row passes (wins over
+//                      the other markers)
 // Add `// walk:slow` to any of them to hold the answer for SLOW_MS, so the
 // editor's in-flight state can be seen.
 

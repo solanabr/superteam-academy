@@ -357,6 +357,12 @@ export function ChallengeInterface({
   // opening move. Sticky for the visit (a later pass does not retract it) and,
   // like `hasRunTests`, session-scoped rather than persisted.
   const [hasFailedRun, setHasFailedRun] = useState(false);
+  // Whether the last verdict was a pass. The AI Partner reads it to swap the
+  // billed Propose turn for Review. Clear and a run without a verdict keep it;
+  // only a new verdict or Reset (the starter code again) changes it.
+  const [lastRunPassed, setLastRunPassed] = useState(false);
+  // Each Reset counts up, so the runner drops a result that a Reset overtook.
+  const [resetCount, setResetCount] = useState(0);
   const runButtonRef = useRef<HTMLButtonElement>(null);
 
   // The code lesson-client holds as this part's proof. Once the editor stops
@@ -457,6 +463,7 @@ export function ChallengeInterface({
         status: result.success ? "success" : "error",
         executionResult: result,
       }));
+      setLastRunPassed(result.success);
       // Any run result — pass or fail — counts as an attempt: seeing the
       // tests fail is exactly what the attempt-gate nudge asks for (#865).
       setHasRunTests(true);
@@ -577,6 +584,8 @@ export function ChallengeInterface({
     editorHandle.current?.clearMarkers();
     resetEditorStorage(lessonId, storageScope, userId);
     setServiceFailure(null);
+    setLastRunPassed(false);
+    setResetCount((n) => n + 1);
     setChallengeState((prev) => ({
       status: prev.status === "running" ? "running" : "idle",
       executionResult: null,
@@ -842,11 +851,10 @@ export function ChallengeInterface({
                 onAvailabilityChange={setTutorAvailable}
                 onApply={replaceCode}
                 disabled={isComplete}
-                // The last result decides, not the in-flight state: a re-run of
-                // a passing solution must not reopen the billed Propose turn.
-                solutionPassed={
-                  challengeState.executionResult?.success === true
-                }
+                // The last verdict decides, not the run state or the shown
+                // result: a re-run or a Clear after a pass must not reopen the
+                // billed Propose turn.
+                solutionPassed={lastRunPassed}
                 hasRunTests={hasRunTests || isComplete}
                 hasFailedRun={hasFailedRun}
                 onNudgeShown={() =>
@@ -962,6 +970,7 @@ export function ChallengeInterface({
                   onRunStart={handleRunStart}
                   onRunEnd={handleRunEnd}
                   onServiceFailure={setServiceFailure}
+                  resetCount={resetCount}
                   onSubmit={handleSubmit}
                   isComplete={isComplete}
                   isJudging={verdict === "judging"}

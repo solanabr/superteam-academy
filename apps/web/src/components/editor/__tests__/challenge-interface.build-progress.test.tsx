@@ -3,7 +3,13 @@
 // program..."), and every way the build can end clears that message: a
 // verdict (pass or fail), no verdict (service unavailable), and a thrown error.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { TestCase } from "@superteam-lms/types";
 import { resetAnalyticsEventDedupeForTests } from "@/lib/analytics/events";
@@ -101,8 +107,14 @@ const announced = () =>
     .getAllByRole("status")
     .map((el) => el.textContent)
     .find((text) => text === BUILDING) ?? null;
+// The Submit button also shows the XP reward in its name.
+const SUBMIT = new RegExp(`^${messages.lesson.submitSolution}`);
 const outputTab = () => screen.getByRole("tab", { name: /^output$/i });
 const testsTab = () => screen.getByRole("tab", { name: /test cases/i });
+// The notice as the Output tab shows it. The status region outside the tabs
+// repeats its text for screen readers.
+const notice = () =>
+  within(screen.getByRole("tabpanel")).queryByText(UNAVAILABLE_COPY);
 
 /** Click Build and wait until the build request is in flight. */
 // Waits for this click's own call: the runner defers it a tick, so a
@@ -169,7 +181,7 @@ describe("ChallengeInterface: build in flight", () => {
     await waitFor(() => expect(shown()).toBe(true));
     answer.resolve(unavailable);
 
-    expect(await screen.findByText(UNAVAILABLE_COPY)).toBeInTheDocument();
+    await waitFor(() => expect(notice()).toBeInTheDocument());
     expect(shown()).toBe(false);
   });
 
@@ -241,6 +253,40 @@ describe("ChallengeInterface: build in flight, follow-ups", () => {
 
     answer.resolve(compileError);
     await waitFor(() => expect(shown()).toBe(false));
+  });
+
+  it("drops the result of a build that a Reset overtook", async () => {
+    renderChallenge();
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+
+    fireEvent.click(screen.getByLabelText("Reset Code"));
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
+
+    // The late pass is about code that is gone: no count, no pass, no Review
+    // for the AI Partner, no Submit.
+    expect(testsTab()).not.toHaveTextContent("1/1");
+    expect(screen.queryAllByText(messages.lesson.testsPassed)).toHaveLength(0);
+    expect(h.solutionPassed.at(-1)).toBe(false);
+    expect(
+      screen.queryByRole("button", { name: SUBMIT })
+    ).not.toBeInTheDocument();
+  });
+
+  it("withdraws Submit when Reset follows a pass", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    expect(
+      await screen.findByRole("button", { name: SUBMIT }, { timeout: 5000 })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Reset Code"));
+    expect(
+      screen.queryByRole("button", { name: SUBMIT })
+    ).not.toBeInTheDocument();
   });
 
   it("mounts the status region before the message arrives", async () => {
