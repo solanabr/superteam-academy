@@ -24,6 +24,11 @@ interface DeploySuccessCardProps {
    * not reached. Submit waits for it instead, and says so.
    */
   canSubmit?: boolean;
+  /**
+   * A run or build is in flight in the editor. Submit is disabled, not hidden,
+   * until it ends, the same as the editor's own Submit.
+   */
+  busy?: boolean;
   /** Runs the lesson's normal submit path. */
   onSubmit: () => void;
   /** The server-record save status. Submit is only enabled once the deploy
@@ -49,6 +54,7 @@ export function DeploySuccessCard({
   xpReward,
   isComplete,
   canSubmit = true,
+  busy = false,
   onSubmit,
   saveStatus,
   saveStatusSlot,
@@ -143,7 +149,7 @@ export function DeploySuccessCard({
               onClick={onSubmit}
               variant="primary"
               className="w-full"
-              disabled={!isSaved || !canSubmit}
+              disabled={!isSaved || !canSubmit || busy}
             >
               {isSaving ? t("recordingDeploy") : t("submitLesson")}
               <span className="ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold [background:rgba(255,255,255,0.20)]">

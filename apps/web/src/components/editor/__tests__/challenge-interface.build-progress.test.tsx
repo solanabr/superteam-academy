@@ -4,6 +4,7 @@
 // verdict (pass or fail), no verdict (service unavailable), and a thrown error.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -81,8 +82,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderChallenge() {
-  return render(
+function challenge(
+  overrides: Partial<Parameters<typeof ChallengeInterface>[0]> = {}
+) {
+  return (
     <NextIntlClientProvider locale="en" messages={messages}>
       <ChallengeInterface
         lessonId="lesson-1"
@@ -95,9 +98,16 @@ function renderChallenge() {
         tests={tests}
         hints={[]}
         xpReward={50}
+        {...overrides}
       />
     </NextIntlClientProvider>
   );
+}
+
+function renderChallenge(
+  overrides: Partial<Parameters<typeof ChallengeInterface>[0]> = {}
+) {
+  return render(challenge(overrides));
 }
 
 const buildButton = () => screen.getByRole("button", { name: "Build" });
@@ -284,6 +294,112 @@ describe("ChallengeInterface: build in flight, follow-ups", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText("Reset Code"));
+    expect(
+      screen.queryByRole("button", { name: SUBMIT })
+    ).not.toBeInTheDocument();
+  });
+
+  it("disables Submit, without hiding it, while a re-run of a pass is in flight", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    const submit = await screen.findByRole(
+      "button",
+      { name: SUBMIT },
+      { timeout: 5000 }
+    );
+    await waitFor(() => expect(submit).not.toBeDisabled());
+
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+    // The same button stays in place, so the toolbar doesn't shift.
+    expect(screen.getByRole("button", { name: SUBMIT })).toBe(submit);
+    expect(submit).toBeDisabled();
+
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+    await waitFor(() => expect(submit).not.toBeDisabled());
+    expect(screen.getByRole("button", { name: SUBMIT })).toBe(submit);
+  });
+
+  it("ignores the deploy card's Submit while a build is in flight", async () => {
+    const onComplete = vi.fn();
+    const askSubmit = () =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent("superteam:request-submit", {
+            detail: { lessonId: "lesson-1" },
+          })
+        );
+      });
+    renderChallenge({ isDeployable: true, isEnrolled: true, onComplete });
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+
+    askSubmit();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+    askSubmit();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds a pending submit while a build runs, then completes it once", async () => {
+    const onComplete = vi.fn();
+    const view = renderChallenge({ isEnrolled: false, onComplete });
+    await startBuild(Promise.resolve(compiled));
+    fireEvent.click(
+      await screen.findByRole("button", { name: SUBMIT }, { timeout: 5000 })
+    );
+    expect(onComplete).not.toHaveBeenCalled();
+
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+    // Enrolment lands while the build runs: nothing completes yet.
+    view.rerender(challenge({ isEnrolled: true, onComplete }));
+    expect(onComplete).not.toHaveBeenCalled();
+
+    answer.resolve(compiled);
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(shown()).toBe(false));
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the deploy card when a build starts and ends", async () => {
+    const states: boolean[] = [];
+    const listener = (e: Event) =>
+      states.push((e as CustomEvent<{ running: boolean }>).detail.running);
+    window.addEventListener("superteam:run-state", listener);
+    try {
+      renderChallenge({ isDeployable: true });
+      const answer = deferred<typeof compiled>();
+      await startBuild(answer.promise);
+      await waitFor(() => expect(states.at(-1)).toBe(true));
+      answer.resolve(compiled);
+      await waitFor(() => expect(states.at(-1)).toBe(false));
+    } finally {
+      window.removeEventListener("superteam:run-state", listener);
+    }
+  });
+
+  it("withdraws Submit when a re-run after a pass throws", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    expect(
+      await screen.findByRole("button", { name: SUBMIT }, { timeout: 5000 })
+    ).toBeInTheDocument();
+
+    // Rejected only once the run awaits it, so the rejection is handled.
+    const gate = deferred<void>();
+    await startBuild(
+      gate.promise.then(() => Promise.reject(new Error("network down")))
+    );
+    gate.resolve();
+    await waitFor(() => expect(shown()).toBe(false));
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
     expect(
       screen.queryByRole("button", { name: SUBMIT })
     ).not.toBeInTheDocument();

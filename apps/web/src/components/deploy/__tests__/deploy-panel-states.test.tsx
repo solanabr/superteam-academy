@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import messages from "@/messages/en.json";
@@ -153,6 +153,37 @@ describe("DeployPanel — the states a learner can land in", () => {
     submit.click();
     await waitFor(() => expect(requested).toHaveBeenCalledTimes(1));
     window.removeEventListener("superteam:request-submit", requested);
+  });
+
+  it("disables the card's Submit while the editor runs a build", async () => {
+    h.deployProgram.mockResolvedValue({
+      programId: PROGRAM_ID,
+      programIdPubkey: new PublicKey(PROGRAM_ID),
+      totalChunks: 3,
+      durationMs: 12_000,
+      rentLamports: 1_500_000,
+    });
+    const runState = (lessonId: string, running: boolean) =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent("superteam:run-state", {
+            detail: { lessonId, running },
+          })
+        );
+      });
+
+    renderPanel();
+    (await screen.findByRole("button", { name: "Deploy to Devnet" })).click();
+    const submit = await screen.findByRole("button", { name: /Submit lesson/ });
+    await waitFor(() => expect(submit).not.toBeDisabled());
+
+    runState("lesson-1", true);
+    expect(submit).toBeDisabled();
+    // Another lesson's run leaves this card alone.
+    runState("lesson-2", false);
+    expect(submit).toBeDisabled();
+    runState("lesson-1", false);
+    expect(submit).not.toBeDisabled();
   });
 
   it("keeps Submit disabled and never requests a submit while the deploy record fails to save", async () => {

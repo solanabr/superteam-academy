@@ -1113,6 +1113,8 @@ export function ChallengeRunner({
         }
       } catch (err) {
         if (overtaken()) return;
+        // A run that threw is no pass on the code now in the editor.
+        setAllPassed(false);
         onResult({
           success: false,
           output: "",
@@ -1171,7 +1173,15 @@ export function ChallengeRunner({
       </Button>
 
       {showSubmit && (
-        <Button onClick={onSubmit} size="sm" variant="push" className="gap-1.5">
+        // Disabled, not hidden, while a run is in flight: the toolbar keeps its
+        // shape, and a Submit can't race the run it would grade.
+        <Button
+          onClick={onSubmit}
+          disabled={isRunning}
+          size="sm"
+          variant="push"
+          className="gap-1.5"
+        >
           {t("submitSolution")}
           <span className="ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold [background:rgba(255,255,255,0.20)]">
             +{xpReward} XP

@@ -91,6 +91,7 @@ type PanelState = "ready" | "deploying" | "success" | "paused" | "error";
 
 /** The lesson's submit path, reached from the success card. */
 const REQUEST_SUBMIT_EVENT = "superteam:request-submit";
+const RUN_STATE_EVENT = "superteam:run-state";
 
 /** Analytics label for the deploy's signer: always the lab key. */
 const SIGNER_KIND = "lab";
@@ -707,6 +708,20 @@ export function DeployPanel({
     revealElement(document.getElementById(DEPLOY_EDITOR_ANCHOR_ID));
   }, [handleStartOver, onBuildExpired]);
 
+  // A run or build in the editor: the card's Submit waits for it, the same as
+  // the editor's own Submit.
+  const [runInFlight, setRunInFlight] = useState(false);
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ lessonId: string; running: boolean }>)
+        .detail;
+      if (detail?.lessonId === lessonId)
+        setRunInFlight(detail.running === true);
+    };
+    window.addEventListener(RUN_STATE_EVENT, handler);
+    return () => window.removeEventListener(RUN_STATE_EVENT, handler);
+  }, [lessonId]);
+
   // The success card submits through the lesson's normal path — the editor owns
   // enrollment, grading and the verdict; this only asks for it.
   const handleRequestSubmit = useCallback(() => {
@@ -746,6 +761,7 @@ export function DeployPanel({
         xpReward={xpReward}
         isComplete={isCompleted}
         canSubmit={canSubmit}
+        busy={runInFlight}
         onSubmit={handleRequestSubmit}
         saveStatus={saveStatus}
         saveStatusSlot={
