@@ -4,6 +4,7 @@ import { PublicKey } from "@solana/web3.js";
 import { BLOCK_REGISTRY, type BlockType } from "@superteam-lms/content-schema";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sessionIsInvalid } from "@/lib/supabase/session-check";
 import { getLessonByIdForGrading } from "@/lib/content/queries";
 import type {
   CompletionDenyReason,
@@ -118,7 +119,15 @@ export async function POST(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      if (sessionIsInvalid(authError))
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      // The session check itself failed (a timeout, or the auth service is
+      // down). The session may be fine, so the client says "try again", not
+      // "sign in again".
+      return NextResponse.json(
+        { error: "Could not check the session" },
+        { status: 503 }
+      );
     }
 
     const body = (await request.json()) as LessonCompleteRequest;

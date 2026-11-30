@@ -6,6 +6,7 @@
 // `quiz` to prove the no-grader 503 path).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import type { GradeResult } from "@/lib/grading/types";
 
 vi.mock("server-only", () => ({}));
@@ -241,5 +242,30 @@ describe("403 reason discriminator (#564)", () => {
 
     expect(res.status).toBe(503);
     expect(((await res.json()) as DenyBody).reason).toBe("build_unavailable");
+  });
+});
+
+describe("the session check", () => {
+  it("no session, or a refused token → 401", async () => {
+    getUser.mockResolvedValue({ data: { user: null }, error: null });
+    expect((await call()).status).toBe(401);
+    getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthApiError("invalid JWT", 401, "bad_jwt"),
+    });
+    expect((await call()).status).toBe(401);
+  });
+
+  it("a timeout or an auth service outage → 503 with no reason, so the client says try again", async () => {
+    for (const error of [
+      new AuthRetryableFetchError("fetch failed", 0),
+      new AuthApiError("down", 500, undefined),
+    ]) {
+      getUser.mockResolvedValue({ data: { user: null }, error });
+      const res = await call();
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as DenyBody).reason).toBeUndefined();
+    }
+    expect(getLessonByIdForGrading).not.toHaveBeenCalled();
   });
 });
