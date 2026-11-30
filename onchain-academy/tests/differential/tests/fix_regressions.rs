@@ -79,6 +79,71 @@ fn h1_recreated_course_rejects_stale_enrollment() {
         .run_ok("re-enrolled complete_lesson", &[cl], &backend, &[]);
 }
 
+/// H-1 at `course_nonce == 0`: a Config upgraded from a build that predates
+/// the counter reads nonce 0, and so does every course and enrollment written
+/// before it. A course recreated as the first `create_course` after the
+/// upgrade must still get a generation its old enrollments don't carry.
+#[test]
+fn h1_recreate_at_nonce_zero_rejects_stale_enrollment() {
+    let mut ctx = Ctx::new();
+    let authority = ctx.authority.insecure_clone();
+    ctx.create_course(&CourseParams::simple("gen0", authority.pubkey(), 2));
+
+    let learner = ctx.new_learner();
+    ctx.enroll(&learner, "gen0");
+    ctx.complete_lessons(&learner, "gen0", 1);
+
+    // Model the pre-counter enrollment: its course_gen word (82..86 while both
+    // options are None) was reserved and reads 0.
+    let enrollment = ixs::enrollment_pda("gen0", &learner.pubkey());
+    let mut account = ctx
+        .h
+        .svm
+        .get_account(&enrollment)
+        .expect("enrollment exists");
+    account.data[82..86].copy_from_slice(&0u32.to_le_bytes());
+    ctx.h.set_account(enrollment, account);
+
+    // Orphan the enrollment (pre-rule close), then put the Config back to the
+    // upgraded state: the nonce never advanced.
+    ctx.set_course_total_enrollments("gen0", 0);
+    let close = ixs::close_course(&authority.pubkey(), "gen0");
+    ctx.h
+        .run_ok("close_course (pre-rule state)", &[close], &authority, &[]);
+    let config = ixs::config_pda();
+    let mut account = ctx.h.svm.get_account(&config).expect("config exists");
+    account.data[105..109].copy_from_slice(&0u32.to_le_bytes());
+    ctx.h.set_account(config, account);
+    ctx.create_course(&CourseParams::simple("gen0", authority.pubkey(), 2));
+
+    let backend = ctx.authority.insecure_clone();
+    let cl = ixs::complete_lesson(
+        "gen0",
+        &learner.pubkey(),
+        &ctx.xp_mint,
+        &backend.pubkey(),
+        1,
+    );
+    ctx.h.run_expect_custom(
+        "stale complete_lesson at nonce 0",
+        &[cl],
+        &backend,
+        &[],
+        STALE_ENROLLMENT,
+    );
+
+    ctx.enroll(&learner, "gen0");
+    let cl = ixs::complete_lesson(
+        "gen0",
+        &learner.pubkey(),
+        &ctx.xp_mint,
+        &backend.pubkey(),
+        1,
+    );
+    ctx.h
+        .run_ok("re-enrolled complete_lesson", &[cl], &backend, &[]);
+}
+
 /// M-1: once a learner has completed any lesson, the enrollment cannot be
 /// closed — closing then re-enrolling would otherwise reset the bitmap and
 /// re-mint the XP.

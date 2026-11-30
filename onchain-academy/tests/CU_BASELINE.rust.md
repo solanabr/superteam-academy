@@ -11,7 +11,7 @@ Regenerate: `CU_BASELINE_REGEN=1 cargo test --manifest-path tests/differential/C
 | initialize                  | 18780 |
 | update_config (pause)       |   729 |
 | update_config (resume)      |   727 |
-| create_course               |  4617 |
+| create_course               |  4620 |
 | update_course               |  2865 |
 | register_minter             |  4323 |
 | update_minter               |  2604 |
