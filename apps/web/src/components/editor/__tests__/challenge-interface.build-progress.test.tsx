@@ -392,7 +392,13 @@ describe("ChallengeInterface: build in flight, follow-ups", () => {
       await screen.findByRole("button", { name: SUBMIT }, { timeout: 5000 })
     ).toBeInTheDocument();
 
-    await startBuild(Promise.reject(new Error("network down")));
+    // Rejected only once the run awaits it, so the rejection is handled.
+    const gate = deferred<void>();
+    await startBuild(
+      gate.promise.then(() => Promise.reject(new Error("network down")))
+    );
+    gate.resolve();
+    await waitFor(() => expect(shown()).toBe(false));
     await waitFor(() => expect(buildButton()).not.toBeDisabled());
     expect(
       screen.queryByRole("button", { name: SUBMIT })
