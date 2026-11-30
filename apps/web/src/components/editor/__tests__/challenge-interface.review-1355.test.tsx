@@ -165,6 +165,7 @@ describe("ChallengeInterface: the #1355 review probes", () => {
     await build(Promise.resolve(unavailable));
     await settle();
     const nv = h.snaps.filter((s) => s.mark === "nv");
+    expect(nv.length).toBeGreaterThan(0);
     expect(nv.filter(propose)).toEqual([]);
     expect(h.snaps.at(-1)?.passed).toBe(true);
     // The region says there was no verdict, not the earlier pass.
@@ -194,6 +195,7 @@ describe("ChallengeInterface: the #1355 review probes", () => {
     expect(shown()).toBe(true);
     expect(srRegion().textContent).toBe(BUILDING);
     const c = h.snaps.filter((s) => s.mark === "cleared");
+    expect(c.length).toBeGreaterThan(0);
     expect(c.filter(propose)).toEqual([]);
     answer.resolve(compiled);
     await settle();

@@ -289,6 +289,29 @@ describe("ChallengeInterface: build in flight, follow-ups", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("disables Submit, without hiding it, while a re-run of a pass is in flight", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    const submit = await screen.findByRole(
+      "button",
+      { name: SUBMIT },
+      { timeout: 5000 }
+    );
+    await waitFor(() => expect(submit).not.toBeDisabled());
+
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+    // The same button stays in place, so the toolbar doesn't shift.
+    expect(screen.getByRole("button", { name: SUBMIT })).toBe(submit);
+    expect(submit).toBeDisabled();
+
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+    await waitFor(() => expect(submit).not.toBeDisabled());
+    expect(screen.getByRole("button", { name: SUBMIT })).toBe(submit);
+  });
+
   it("mounts the status region before the message arrives", async () => {
     renderChallenge();
     const regions = screen.getAllByRole("status");
