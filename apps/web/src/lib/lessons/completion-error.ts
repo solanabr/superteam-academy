@@ -37,7 +37,8 @@ export type CompletionErrorKey =
   | "completionFailedGeneric"
   | "completionRateLimited"
   | "completionInProgress"
-  | "completionFailedXpAccountClosed";
+  | "completionFailedXpAccountClosed"
+  | "completionSessionExpired";
 
 interface LessonShape {
   hasCodeBlock: boolean;
@@ -78,6 +79,9 @@ export function completionErrorKey(
       ? "completionInProgress"
       : "completionRateLimited";
   }
+
+  // The session expired: retrying won't help, signing in will.
+  if (status === 401) return "completionSessionExpired";
 
   // Same sentence the editor shows when an in-editor build gets no verdict.
   if (status === 503 && reason === "build_unavailable") {

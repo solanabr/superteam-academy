@@ -124,7 +124,7 @@ export async function POST(
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return fail(401, "rejected", "Authentication required");
+      return fail(401, "session", "Authentication required");
     }
 
     // 2. Rate limit (5 builds/min per user)

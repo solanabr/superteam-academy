@@ -23,6 +23,7 @@ import {
   trackStuckNudgeShown,
 } from "@/lib/analytics/events";
 import { Button } from "@/components/ui/button";
+import { AuthModal } from "@/components/auth/auth-modal";
 import { cn } from "@/lib/utils";
 import { shouldShowEncouragement } from "@/lib/gamification/celebration";
 import type { BuildServiceFailure } from "@/lib/build-server/failure";
@@ -35,6 +36,7 @@ import {
   onLessonEvent,
 } from "@/lib/lessons/lesson-events";
 import { readDraft } from "@/lib/editor/draft-storage";
+import { announceRunState } from "@/lib/lessons/run-state";
 import { CodeEditor, resetEditorStorage } from "./code-editor";
 import { canFormatLanguage } from "./formatting";
 import { Stopwatch } from "./stopwatch";
@@ -52,8 +54,6 @@ import type {
 
 /** The deploy success card asking for this lesson's normal submit. */
 const REQUEST_SUBMIT_EVENT = "superteam:request-submit";
-// Tells the deploy card a run is in flight, so its Submit is disabled too.
-const RUN_STATE_EVENT = "superteam:run-state";
 
 // Submit verdict state machine (#942 PR A). `judging` renders while the
 // server-side save is in flight; `accepted`/`rejected` are the server's
@@ -671,15 +671,20 @@ export function ChallengeInterface({
     return () => window.removeEventListener(REQUEST_SUBMIT_EVENT, handler);
   }, [isDeployable, lessonId, handleSubmit]);
 
+  // The deploy card's Submit waits for a run too: tell it each change, and
+  // "not running" when the editor goes away mid-run.
   const runInFlight = challengeState.status === "running";
   useEffect(() => {
-    if (!isDeployable) return;
-    window.dispatchEvent(
-      new CustomEvent(RUN_STATE_EVENT, {
-        detail: { lessonId, running: runInFlight },
-      })
-    );
+    if (isDeployable) announceRunState(lessonId, runInFlight);
   }, [isDeployable, lessonId, runInFlight]);
+  useEffect(() => {
+    if (!isDeployable) return;
+    return () => announceRunState(lessonId, false);
+  }, [isDeployable, lessonId]);
+
+  // A build refused for an expired session offers sign-in, not a retry.
+  const [signInOpen, setSignInOpen] = useState(false);
+  const openSignIn = useCallback(() => setSignInOpen(true), []);
 
   // Auto-complete when user enrolls after passing all tests
   useEffect(() => {
@@ -1374,6 +1379,7 @@ export function ChallengeInterface({
             onClear={handleClearOutput}
             serviceFailure={serviceFailure}
             onRetryBuild={handleRetryBuild}
+            onSignIn={openSignIn}
             onSelectMarker={handleSelectMarker}
             onExplainError={
               canExplainError && buildOutput ? handleExplainError : undefined
@@ -1383,6 +1389,8 @@ export function ChallengeInterface({
           />
         </div>
       </div>
+      {/* Mounted only while open: the sign-in stack stays out of the editor. */}
+      {signInOpen && <AuthModal open onOpenChange={setSignInOpen} />}
     </div>
   );
 }

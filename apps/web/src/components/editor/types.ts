@@ -92,6 +92,8 @@ export interface OutputPanelProps {
   serviceFailure?: BuildServiceFailure | null;
   /** The notice's "Try again". */
   onRetryBuild?: () => void;
+  /** Opens sign-in. Offered in place of a retry when the session expired. */
+  onSignIn?: () => void;
   /** What the Output tab says while a run is in flight. Defaults to "Run Code...". */
   runningLabel?: string;
   /** A compiler error in the Output tab's list was clicked. */

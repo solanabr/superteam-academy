@@ -199,13 +199,13 @@ describe("POST /api/build-program", () => {
     expect(unavailableEvents()).toHaveLength(1);
   });
 
-  it("signed out → 401 rejected", async () => {
+  it("signed out → 401 session", async () => {
     h.getUser.mockResolvedValue({ data: { user: null } });
 
     const { status, body } = await call();
 
     expect(status).toBe(401);
-    expect(body.kind).toBe("rejected");
+    expect(body.kind).toBe("session");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

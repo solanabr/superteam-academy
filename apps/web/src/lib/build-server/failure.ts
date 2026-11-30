@@ -10,12 +10,15 @@ import { readDiagnostics, type BuildDiagnostic } from "./diagnostics";
  * - `timeout`: the build did not finish in time.
  * - `rejected`: the request itself was refused, with a message the learner can
  *   act on.
+ * - `session`: the caller is not signed in, usually because the session
+ *   expired. Signing in again is the fix; the code is not at fault.
  */
 export const BUILD_FAILURE_KINDS = [
   "unavailable",
   "busy",
   "rejected",
   "timeout",
+  "session",
 ] as const;
 
 export type BuildFailureKind = (typeof BUILD_FAILURE_KINDS)[number];
