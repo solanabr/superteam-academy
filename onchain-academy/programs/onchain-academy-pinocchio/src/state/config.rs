@@ -45,7 +45,8 @@ pub fn paused(data: &[u8]) -> bool {
 
 /// Monotonic course-generation counter (see [`crate::state::course`]). Never
 /// resets, so a course id recreated after `close_course` always receives a
-/// generation distinct from its prior life.
+/// generation distinct from its prior life. `create_course` reads 0 as 1, so
+/// no course gets generation 0.
 #[inline(always)]
 pub fn course_nonce(data: &[u8]) -> u32 {
     read_u32(data, O_COURSE_NONCE)

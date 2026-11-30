@@ -96,7 +96,11 @@ fn h1_recreate_at_nonce_zero_rejects_stale_enrollment() {
     // Model the pre-counter enrollment: its course_gen word (82..86 while both
     // options are None) was reserved and reads 0.
     let enrollment = ixs::enrollment_pda("gen0", &learner.pubkey());
-    let mut account = ctx.h.svm.get_account(&enrollment).expect("enrollment exists");
+    let mut account = ctx
+        .h
+        .svm
+        .get_account(&enrollment)
+        .expect("enrollment exists");
     account.data[82..86].copy_from_slice(&0u32.to_le_bytes());
     ctx.h.set_account(enrollment, account);
 
@@ -113,7 +117,13 @@ fn h1_recreate_at_nonce_zero_rejects_stale_enrollment() {
     ctx.create_course(&CourseParams::simple("gen0", authority.pubkey(), 2));
 
     let backend = ctx.authority.insecure_clone();
-    let cl = ixs::complete_lesson("gen0", &learner.pubkey(), &ctx.xp_mint, &backend.pubkey(), 1);
+    let cl = ixs::complete_lesson(
+        "gen0",
+        &learner.pubkey(),
+        &ctx.xp_mint,
+        &backend.pubkey(),
+        1,
+    );
     ctx.h.run_expect_custom(
         "stale complete_lesson at nonce 0",
         &[cl],
@@ -123,7 +133,13 @@ fn h1_recreate_at_nonce_zero_rejects_stale_enrollment() {
     );
 
     ctx.enroll(&learner, "gen0");
-    let cl = ixs::complete_lesson("gen0", &learner.pubkey(), &ctx.xp_mint, &backend.pubkey(), 1);
+    let cl = ixs::complete_lesson(
+        "gen0",
+        &learner.pubkey(),
+        &ctx.xp_mint,
+        &backend.pubkey(),
+        1,
+    );
     ctx.h
         .run_ok("re-enrolled complete_lesson", &[cl], &backend, &[]);
 }

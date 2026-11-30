@@ -15,7 +15,8 @@
 //! ```
 //!
 //! `generation` is a monotonic id copied from `Config.course_nonce` at
-//! creation, never 0 (0 is what pre-counter accounts read). Enrollments record it; the mint/credential handlers reject any
+//! creation, never 0 (0 is what pre-counter accounts read). Enrollments
+//! record it; the mint/credential handlers reject any
 //! enrollment whose stored generation no longer matches the course's, so a
 //! course id recreated after `close_course` cannot inherit stale enrollments.
 

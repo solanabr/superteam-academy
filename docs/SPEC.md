@@ -133,16 +133,16 @@ or an `Option` changes state.
 
 ### 4.1 Config — 113 bytes, seeds `["config"]`
 
-| Offset | Size | Field          | Type                              | Notes                    |
-| ------ | ---- | -------------- | --------------------------------- | ------------------------ |
-| 0      | 8    | discriminator  | `[155,12,170,224,30,250,204,130]` |                          |
-| 8      | 32   | authority      | Pubkey                            | platform multisig        |
-| 40     | 32   | backend_signer | Pubkey                            | rotatable trusted signer |
-| 72     | 32   | xp_mint        | Pubkey                            | Token-2022 XP mint       |
-| 104    | 1    | paused         | bool                              | minting kill-switch      |
-| 105    | 4    | course_nonce   | u32                               | next Course generation   |
-| 109    | 3    | \_reserved     | `[u8;3]`                          | zero                     |
-| 112    | 1    | bump           | u8                                | canonical (255)          |
+| Offset | Size | Field          | Type                              | Notes                                 |
+| ------ | ---- | -------------- | --------------------------------- | ------------------------------------- |
+| 0      | 8    | discriminator  | `[155,12,170,224,30,250,204,130]` |                                       |
+| 8      | 32   | authority      | Pubkey                            | platform multisig                     |
+| 40     | 32   | backend_signer | Pubkey                            | rotatable trusted signer              |
+| 72     | 32   | xp_mint        | Pubkey                            | Token-2022 XP mint                    |
+| 104    | 1    | paused         | bool                              | minting kill-switch                   |
+| 105    | 4    | course_nonce   | u32                               | next Course generation (0 reads as 1) |
+| 109    | 3    | \_reserved     | `[u8;3]`                          | zero                                  |
+| 112    | 1    | bump           | u8                                | canonical (255)                       |
 
 `paused` and `course_nonce` occupy the original 8-byte reserved area; legacy
 accounts deserialize them as `false` / 0.
