@@ -43,8 +43,9 @@ const deny = (reason) => ({ allow: false, reason });
 const HOOKS_OFF = /disableAllHooks/i;
 const SETTINGS_FILE = /(^|\/)settings(\.local)?\.json$/i;
 
-// macOS and Windows match file names without case.
-const fold = process.platform === "linux" ? (p) => p : (p) => p.toLowerCase();
+// Paths compare without case on every platform: macOS and Windows match file
+// names that way, and one rule gives the same verdicts on Linux CI.
+const fold = (p) => p.toLowerCase();
 
 // Real paths, so a symlink (or macOS's /var -> /private/var) can't hide a file.
 function real(p) {
