@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { transform as sucraseTransform } from "sucrase";
 import { useTranslations } from "next-intl";
 import { Play, CircleNotch } from "@phosphor-icons/react";
@@ -1008,6 +1008,7 @@ export function ChallengeRunner({
   onRunStart,
   onRunEnd,
   onServiceFailure,
+  resetCount = 0,
   onSubmit,
   isComplete,
   isJudging,
@@ -1019,6 +1020,17 @@ export function ChallengeRunner({
   const [isRunning, setIsRunning] = useState(false);
   const [allPassed, setAllPassed] = useState(false);
   const [deployComplete, setDeployComplete] = useState(false);
+
+  // Read when a run ends. A Reset click renders before any later network
+  // answer lands, so a run can tell that a Reset overtook it.
+  const resetCountRef = useRef(resetCount);
+  resetCountRef.current = resetCount;
+  // A Reset puts the starter code back: no pass on record, so no Submit.
+  const [resetSeen, setResetSeen] = useState(resetCount);
+  if (resetSeen !== resetCount) {
+    setResetSeen(resetCount);
+    setAllPassed(false);
+  }
 
   // Listen for deploy-complete events (deployable challenges only)
   useEffect(() => {
@@ -1036,6 +1048,10 @@ export function ChallengeRunner({
     // attempt-gate nudge focuses this ref) can't re-enter either.
     if (isComplete) return;
     const code = getCode();
+    const startedAtReset = resetCountRef.current;
+    // A Reset during the run: its result is about code that is gone, so the
+    // run ends without one (no verdict, no Submit, no build for the deploy).
+    const overtaken = () => resetCountRef.current !== startedAtReset;
     setIsRunning(true);
     onRunStart?.();
 
@@ -1045,6 +1061,7 @@ export function ChallengeRunner({
         if (language === "rust" && buildType === "buildable") {
           // Build path: compile Anchor/Solana program via build server
           const result = await runBuildChallenge(t, code, tests, starter ?? "");
+          if (overtaken()) return;
           if ("serviceFailure" in result) {
             // No verdict on what is in the editor now, so an earlier pass no
             // longer offers Submit. Still not a failed run.
@@ -1069,6 +1086,7 @@ export function ChallengeRunner({
         } else if (language === "rust") {
           // Rust path: remote execution via proxy API
           const result = await runRustChallenge(t, code, tests);
+          if (overtaken()) return;
           setAllPassed(result.success);
           onResult(result);
         } else {
@@ -1082,6 +1100,7 @@ export function ChallengeRunner({
             tests.map((tc) => runTestCase(t, code, tc))
           );
           const success = testResults.every((r) => r.passed);
+          if (overtaken()) return;
 
           setAllPassed(success);
 
@@ -1093,6 +1112,7 @@ export function ChallengeRunner({
           });
         }
       } catch (err) {
+        if (overtaken()) return;
         onResult({
           success: false,
           output: "",

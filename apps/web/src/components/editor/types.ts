@@ -129,6 +129,12 @@ export interface ChallengeRunnerProps {
    * the tests were not run.
    */
   onServiceFailure?: (kind: BuildServiceFailure) => void;
+  /**
+   * Goes up by one on each Reset. A run that a Reset overtook ends with no
+   * result: it is about code that is no longer in the editor. A Reset also
+   * withdraws Submit.
+   */
+  resetCount?: number;
   onSubmit: () => void;
   isComplete: boolean;
   /** A submission is in flight — hides Submit without claiming completion. */

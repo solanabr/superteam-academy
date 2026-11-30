@@ -361,6 +361,8 @@ export function ChallengeInterface({
   // billed Propose turn for Review. Clear and a run without a verdict keep it;
   // only a new verdict or Reset (the starter code again) changes it.
   const [lastRunPassed, setLastRunPassed] = useState(false);
+  // Each Reset counts up, so the runner drops a result that a Reset overtook.
+  const [resetCount, setResetCount] = useState(0);
   const runButtonRef = useRef<HTMLButtonElement>(null);
 
   // The code lesson-client holds as this part's proof. Once the editor stops
@@ -583,6 +585,7 @@ export function ChallengeInterface({
     resetEditorStorage(lessonId, storageScope, userId);
     setServiceFailure(null);
     setLastRunPassed(false);
+    setResetCount((n) => n + 1);
     setChallengeState((prev) => ({
       status: prev.status === "running" ? "running" : "idle",
       executionResult: null,
@@ -967,6 +970,7 @@ export function ChallengeInterface({
                   onRunStart={handleRunStart}
                   onRunEnd={handleRunEnd}
                   onServiceFailure={setServiceFailure}
+                  resetCount={resetCount}
                   onSubmit={handleSubmit}
                   isComplete={isComplete}
                   isJudging={verdict === "judging"}

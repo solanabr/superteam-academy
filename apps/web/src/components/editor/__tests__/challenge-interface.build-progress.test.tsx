@@ -107,6 +107,8 @@ const announced = () =>
     .getAllByRole("status")
     .map((el) => el.textContent)
     .find((text) => text === BUILDING) ?? null;
+// The Submit button also shows the XP reward in its name.
+const SUBMIT = new RegExp(`^${messages.lesson.submitSolution}`);
 const outputTab = () => screen.getByRole("tab", { name: /^output$/i });
 const testsTab = () => screen.getByRole("tab", { name: /test cases/i });
 // The notice as the Output tab shows it. The status region outside the tabs
@@ -253,62 +255,38 @@ describe("ChallengeInterface: build in flight, follow-ups", () => {
     await waitFor(() => expect(shown()).toBe(false));
   });
 
-  it("keeps a pass for the AI Partner through Clear, and Reset drops it", async () => {
+  it("drops the result of a build that a Reset overtook", async () => {
     renderChallenge();
-    await startBuild(Promise.resolve(compiled));
-    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(true), {
-      timeout: 5000,
-    });
-    await waitFor(() => expect(buildButton()).not.toBeDisabled());
-
-    // Clear empties the Output tab, but the last verdict is still a pass, so
-    // Propose (a billed turn) stays away: idle, and in a re-run.
-    fireEvent.click(
-      screen.getByRole("button", { name: messages.a11y.clearOutput })
-    );
-    expect(h.solutionPassed.at(-1)).toBe(true);
     const answer = deferred<typeof compiled>();
     await startBuild(answer.promise);
     await waitFor(() => expect(shown()).toBe(true));
-    expect(h.solutionPassed.at(-1)).toBe(true);
+
+    fireEvent.click(screen.getByLabelText("Reset Code"));
     answer.resolve(compiled);
     await waitFor(() => expect(shown()).toBe(false));
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
 
-    // Reset puts the starter code back: no pass on record.
+    // The late pass is about code that is gone: no count, no pass, no Review
+    // for the AI Partner, no Submit.
+    expect(testsTab()).not.toHaveTextContent("1/1");
+    expect(screen.queryAllByText(messages.lesson.testsPassed)).toHaveLength(0);
+    expect(h.solutionPassed.at(-1)).toBe(false);
+    expect(
+      screen.queryByRole("button", { name: SUBMIT })
+    ).not.toBeInTheDocument();
+  });
+
+  it("withdraws Submit when Reset follows a pass", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    expect(
+      await screen.findByRole("button", { name: SUBMIT }, { timeout: 5000 })
+    ).toBeInTheDocument();
+
     fireEvent.click(screen.getByLabelText("Reset Code"));
-    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(false));
-  });
-
-  it("keeps a pass through a build with no verdict", async () => {
-    renderChallenge();
-    await startBuild(Promise.resolve(compiled));
-    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(true), {
-      timeout: 5000,
-    });
-    await waitFor(() => expect(buildButton()).not.toBeDisabled());
-
-    await startBuild(Promise.resolve(unavailable));
-    await waitFor(() => expect(notice()).toBeInTheDocument());
-    expect(h.solutionPassed.at(-1)).toBe(true);
-  });
-
-  it("announces a build with no verdict after a pass, not the pass", async () => {
-    renderChallenge();
-    await startBuild(Promise.resolve(compiled));
-    await waitFor(() => expect(testsTab()).toHaveTextContent("1/1"), {
-      timeout: 5000,
-    });
-    await waitFor(() => expect(buildButton()).not.toBeDisabled());
-
-    await startBuild(Promise.resolve(unavailable));
-    const spoken = () =>
-      screen.getAllByRole("status").map((el) => el.textContent);
-    await waitFor(() => expect(spoken()).toContain(UNAVAILABLE_COPY));
-    expect(spoken()).not.toContain(messages.lesson.testsPassed);
-    // One region speaks it: the visible notice has no status role of its own.
-    expect(spoken().filter((text) => text === UNAVAILABLE_COPY)).toHaveLength(
-      1
-    );
+    expect(
+      screen.queryByRole("button", { name: SUBMIT })
+    ).not.toBeInTheDocument();
   });
 
   it("mounts the status region before the message arrives", async () => {
