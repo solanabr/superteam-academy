@@ -23,10 +23,10 @@ const HOOKS = [
   "guard-deploy.mjs",
 ];
 
-function runHook(name, command, env = {}) {
+function runHook(name, command, env = {}, cwd = projectDir) {
   const payload = {
     session_id: "test",
-    cwd: projectDir,
+    cwd,
     hook_event_name: "PreToolUse",
     tool_name: "Bash",
     tool_input: { command, description: "test" },
@@ -35,6 +35,7 @@ function runHook(name, command, env = {}) {
     input: JSON.stringify(payload),
     encoding: "utf8",
     env: { ...process.env, ...env },
+    cwd,
   });
 }
 
@@ -140,6 +141,38 @@ test("guard-solana: blocks a mainnet deploy whatever the config says", () => {
   );
   assert.equal(r.status, 2);
   assert.match(r.stderr, /mainnet/);
+});
+
+test("guard-solana: anchor test --skip-deploy in a mainnet Anchor.toml workspace needs a devnet or local cluster flag", () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "guard-anchor-"));
+  fs.writeFileSync(
+    path.join(workspace, "Anchor.toml"),
+    '[provider]\ncluster = "mainnet"\nwallet = "~/.config/solana/id.json"\n'
+  );
+  const bare = runHook(
+    "guard-solana.mjs",
+    "anchor test --skip-deploy",
+    {},
+    workspace
+  );
+  assert.equal(bare.status, 2);
+  assert.match(bare.stderr, /in the same command/);
+  const mainnet = runHook(
+    "guard-solana.mjs",
+    "anchor test --skip-deploy --provider.cluster mainnet",
+    {},
+    workspace
+  );
+  assert.equal(mainnet.status, 2);
+  assert.match(mainnet.stderr, /mainnet/);
+  const devnet = runHook(
+    "guard-solana.mjs",
+    'anchor test --skip-deploy --provider.cluster "$HELIUS_DEVNET_RPC"',
+    { HELIUS_DEVNET_RPC: `https://devnet.helius-rpc.com/?api-key=${KEY}` },
+    workspace
+  );
+  assert.equal(devnet.status, 0);
+  assert.equal(devnet.stderr + devnet.stdout, "");
 });
 
 test("guard-merge: runs the real gh call path against a stub gh", () => {

@@ -202,7 +202,16 @@ test("pushes to main are denied in every form", () => {
     "git push origin @:main",
     "git push origin feat:main",
     "git push origin +main",
+    "git push origin +HEAD:main",
     "git push origin +feat:main",
+    "git push --force origin HEAD:main",
+    "git push --force origin main",
+    "git push -f origin main",
+    "git push -f origin HEAD:main",
+    "git push --force-with-lease origin main",
+    "git push --force-with-lease=main origin HEAD:main",
+    "git push --force-if-includes --force-with-lease origin main",
+    "git push origin main --force",
     "git push origin :main",
     "git push origin feat:refs/heads/main",
     "git push origin --delete main",
@@ -345,8 +354,23 @@ test("anchor program writes follow the Helius rule", () => {
   assert.equal(solana("anchor build").allow, true);
   assert.equal(solana("anchor idl fetch P").allow, true);
   assert.equal(solana("anchor test --provider.cluster localnet").allow, true);
-  // A test that deploys nothing (the review's round-2 nit).
-  assert.equal(solana("anchor test --skip-deploy").allow, true);
+  // --skip-deploy still sends transactions, so the cluster rule applies.
+  assert.equal(
+    solana(`anchor test --skip-deploy --provider.cluster ${HELIUS}`).allow,
+    true
+  );
+  assert.equal(
+    solana("anchor test --skip-deploy --provider.cluster localnet").allow,
+    true
+  );
+  for (const command of [
+    "anchor test --skip-deploy",
+    "anchor test --skip-deploy --provider.cluster mainnet",
+    "anchor test --skip-deploy --provider.cluster=mainnet",
+    "anchor test --skip-deploy --provider.cluster https://api.mainnet-beta.solana.com",
+    "anchor test --provider.cluster mainnet --skip-deploy",
+  ])
+    assert.equal(solana(command).allow, false, command);
   for (const command of [
     "anchor deploy --provider.cluster devnet",
     "anchor deploy --provider.cluster https://api.devnet.solana.com",

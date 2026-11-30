@@ -285,7 +285,7 @@ test("round 3: code strings, aliases, HOME, gh repo sync, xargs and fd-fed shell
     'gh api -X PATCH repos/o/r/issues/1 -f body="run git push origin main"',
     'gh pr create --title t --body "git push origin HEAD:main"',
     "sh -c 'git status'",
-    "anchor test --skip-deploy",
+    "anchor test --skip-deploy --provider.cluster localnet",
     "export FOO=1; git status",
     "gh repo view",
   ];
