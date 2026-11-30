@@ -1113,6 +1113,8 @@ export function ChallengeRunner({
         }
       } catch (err) {
         if (overtaken()) return;
+        // A run that threw is no pass on the code now in the editor.
+        setAllPassed(false);
         onResult({
           success: false,
           output: "",

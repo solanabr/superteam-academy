@@ -52,6 +52,8 @@ import type {
 
 /** The deploy success card asking for this lesson's normal submit. */
 const REQUEST_SUBMIT_EVENT = "superteam:request-submit";
+// Tells the deploy card a run is in flight, so its Submit is disabled too.
+const RUN_STATE_EVENT = "superteam:run-state";
 
 // Submit verdict state machine (#942 PR A). `judging` renders while the
 // server-side save is in flight; `accepted`/`rejected` are the server's
@@ -592,7 +594,12 @@ export function ChallengeInterface({
     }));
   }, [initialCode, lessonId, storageScope, userId, isComplete, replaceCode]);
 
+  // Every submit path ends here (the toolbar, the deploy card, an enrolment
+  // that lands after a pass). It waits for a run in flight: a pending submit
+  // completes when the run ends, because this callback changes then and the
+  // auto-complete effect below runs again.
   const completeLesson = useCallback(() => {
+    if (challengeState.status === "running") return;
     setPendingSubmit(false);
     setRejectReason(null);
     submittedRef.current = true;
@@ -608,10 +615,13 @@ export function ChallengeInterface({
       blockKey,
       submittedCode: readCode(),
     });
-  }, [lessonId, blockKey, onComplete, readCode]);
+  }, [challengeState.status, lessonId, blockKey, onComplete, readCode]);
 
   const pendingPartCount = codePart?.pendingParts.length ?? 0;
   const handleSubmit = useCallback(() => {
+    // Every Submit path (the toolbar, the deploy card's request) waits for the
+    // run in flight: its result may change what is submitted.
+    if (challengeState.status === "running") return;
     const submittedCode = readCode();
     if (codePart) submittedCodeRef.current = submittedCode;
     const stashProof = () =>
@@ -637,6 +647,7 @@ export function ChallengeInterface({
     }
     completeLesson();
   }, [
+    challengeState.status,
     codePart,
     pendingPartCount,
     isEnrolled,
@@ -659,6 +670,16 @@ export function ChallengeInterface({
     window.addEventListener(REQUEST_SUBMIT_EVENT, handler);
     return () => window.removeEventListener(REQUEST_SUBMIT_EVENT, handler);
   }, [isDeployable, lessonId, handleSubmit]);
+
+  const runInFlight = challengeState.status === "running";
+  useEffect(() => {
+    if (!isDeployable) return;
+    window.dispatchEvent(
+      new CustomEvent(RUN_STATE_EVENT, {
+        detail: { lessonId, running: runInFlight },
+      })
+    );
+  }, [isDeployable, lessonId, runInFlight]);
 
   // Auto-complete when user enrolls after passing all tests
   useEffect(() => {
