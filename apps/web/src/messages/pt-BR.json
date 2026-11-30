@@ -1477,7 +1477,8 @@
       },
       "recreate": {
         "summaryPill": "Divergência imutável — {count, plural, one {# campo} other {# campos}}",
-        "lessonCountReason": "Lições {from} → {to}: o programa pode aumentar o número de lições, mas nunca diminuir, então este curso precisa ser recriado.",
+        "lessonCountViaCommit": "Lições {from} → {to}: as lições removidas chegam on-chain pelo \"Commit content hash\" desta linha. Recriar o curso mantém o número de lições, então não resolve isto.",
+        "lessonCountAfterRecreate": "Lições {from} → {to}: o \"Commit content hash\" é recusado enquanto {fields} também diferem. Recrie o curso para esses campos primeiro; depois as lições removidas chegam on-chain pelo \"Commit content hash\".",
         "cardHeading": "Divergência imutável — recriação necessária",
         "cardIntro": "Estes campos são definidos uma única vez no deploy e update_course não pode alterá-los. A única correção é fechar e recriar o curso on-chain.",
         "creatorEmphasis": "Divergência de criador: Course.creator é o destinatário imutável da recompensa de XP. Até o curso ser recriado, cada recompensa de criador é paga à carteira errada.",

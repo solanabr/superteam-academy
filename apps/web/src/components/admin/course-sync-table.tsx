@@ -25,8 +25,9 @@ interface SyncAnswer {
 }
 
 /**
- * A lesson-count decrease among the blocking diffs: the program can raise the
- * count but never lower it, so it is a reason for a recreate on every cluster.
+ * A lesson-count decrease among the blocking diffs. Removed lessons reach the
+ * chain through Commit content hash (its mask retires their slots); a recreate
+ * keeps the live lesson count, so it never fixes this field.
  */
 function lessonCountDecrease(
   diffs: readonly DiffEntry[]
@@ -323,6 +324,11 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
           );
           const hasImmutableMismatch = immutableDiffs.length > 0;
           const lostLessons = lessonCountDecrease(immutableDiffs);
+          // The sync route accepts a content commit when lessonCount is the
+          // only blocking field, and refuses it when any other field blocks.
+          const otherBlocking = immutableDiffs
+            .filter((d) => d.field !== "lessonCount")
+            .map((d) => d.field);
           const legacyTrack = course.legacyTrackOnly === true;
           const canSync =
             !course.isDraft &&
@@ -382,11 +388,19 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
                     />
                   </AdminDisclosure>
                 )}
-                {lostLessons && (
-                  <p className="mt-2 text-xs text-danger">
-                    {t("recreate.lessonCountReason", lostLessons)}
-                  </p>
-                )}
+                {lostLessons &&
+                  (otherBlocking.length === 0 ? (
+                    <p className="mt-2 text-xs text-streak">
+                      {t("recreate.lessonCountViaCommit", lostLessons)}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-danger">
+                      {t("recreate.lessonCountAfterRecreate", {
+                        ...lostLessons,
+                        fields: otherBlocking.join(", "),
+                      })}
+                    </p>
+                  ))}
               </td>
               <td className="hidden py-3 pr-4 text-center align-top text-text sm:table-cell">
                 {course.lessonCount === 0 ? (
@@ -429,7 +443,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
                       (which posts `{ courseId }` alone). Shown only while the
                       course is deployed-but-stale. */}
                   {course.chainDrift === "content_stale" &&
-                    !hasImmutableMismatch && (
+                    otherBlocking.length === 0 && (
                       <AdminButton
                         variant="neutral"
                         onClick={() =>

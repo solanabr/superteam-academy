@@ -174,7 +174,7 @@ describe("CourseSyncTable — recreate-required rows", () => {
     legacyTrackOnly: false,
   };
 
-  it("offers no Commit content hash while the course needs a recreate", () => {
+  it("offers no Commit content hash while another field needs a recreate", () => {
     vi.stubGlobal("fetch", vi.fn());
     renderWithIntl(
       <CourseSyncTable courses={[lostLessons]} onRefresh={vi.fn()} />
@@ -184,16 +184,60 @@ describe("CourseSyncTable — recreate-required rows", () => {
     ).toBeNull();
   });
 
-  it("says a lesson-count decrease is why the course needs a recreate", () => {
+  it("a devnet track-0 course that lost lessons: the track fields need the recreate, the lessons the commit after it", () => {
     vi.stubGlobal("fetch", vi.fn());
     renderWithIntl(
       <CourseSyncTable courses={[lostLessons]} onRefresh={vi.fn()} />
     );
     expect(
       screen.getByText(
-        "Lessons 12 → 10: the program can raise the lesson count but never lower it, so this course needs a recreate."
+        'Lessons 12 → 10: "Commit content hash" is refused while trackId, trackLevel also differ. Recreate the course for those fields first; the removed lessons then reach the chain through "Commit content hash".'
       )
     ).toBeTruthy();
+  });
+
+  // The sync route accepts a content commit when lessonCount is the only
+  // blocking field, and Recreate's preflight refuses that case.
+  it("a lesson-count decrease alone keeps Commit content hash and points to it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const onlyLessons: CourseStatus = {
+      ...lostLessons,
+      differences: [
+        {
+          field: "lessonCount",
+          contentValue: 10,
+          onChainValue: 12,
+          updateable: false,
+        },
+      ],
+    };
+    renderWithIntl(
+      <CourseSyncTable courses={[onlyLessons]} onRefresh={vi.fn()} />
+    );
+
+    expect(
+      screen.getByText(
+        'Lessons 12 → 10: removed lessons reach the chain through "Commit content hash" on this row. A recreate keeps the lesson count, so it does not fix this.'
+      )
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Commit content hash" })
+    );
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/admin/courses/sync",
+        expect.objectContaining({
+          body: JSON.stringify({
+            courseId: "course-rust",
+            commitContent: true,
+          }),
+        })
+      )
+    );
   });
 
   it("a lesson-count increase gives no recreate reason", () => {
@@ -216,6 +260,6 @@ describe("CourseSyncTable — recreate-required rows", () => {
       ],
     };
     renderWithIntl(<CourseSyncTable courses={[grew]} onRefresh={vi.fn()} />);
-    expect(screen.queryByText(/never lower it/)).toBeNull();
+    expect(screen.queryByText(/^Lessons 12 →/)).toBeNull();
   });
 });
