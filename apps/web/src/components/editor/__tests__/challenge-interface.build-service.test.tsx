@@ -3,7 +3,13 @@
 // is not a run: no test row fails, the fail streak and the AI Partner's test
 // summary don't move, and the output area offers a retry instead.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { TestCase } from "@superteam-lms/types";
 import { resetAnalyticsEventDedupeForTests } from "@/lib/analytics/events";
@@ -99,6 +105,11 @@ function renderChallenge() {
 const buildButton = () => screen.getByRole("button", { name: "Build" });
 const testsTab = () => screen.getByRole("tab", { name: /test cases/i });
 
+// The notice as the Output tab shows it. The status region outside the tabs
+// repeats its text for screen readers.
+const notice = () =>
+  within(screen.getByRole("tabpanel")).queryByText(UNAVAILABLE_COPY);
+
 async function build() {
   const calls = h.buildProgram.mock.calls.length;
   await waitFor(() => expect(buildButton()).not.toBeDisabled());
@@ -125,7 +136,7 @@ describe("ChallengeInterface: build without a verdict", () => {
 
     await build();
 
-    expect(await screen.findByText(UNAVAILABLE_COPY)).toBeInTheDocument();
+    await waitFor(() => expect(notice()).toBeInTheDocument());
     // No pass/fail count on the tab, and the rows are still the authored spec.
     expect(testsTab()).not.toHaveTextContent(/\d\/\d/);
     fireEvent.mouseDown(testsTab());
@@ -140,7 +151,7 @@ describe("ChallengeInterface: build without a verdict", () => {
     renderChallenge();
 
     await build();
-    await screen.findByText(UNAVAILABLE_COPY);
+    await waitFor(() => expect(notice()).toBeInTheDocument());
 
     expect(h.aiPane?.getTestSummary()).toBe("No tests run yet");
     expect(h.aiPane?.hasRunTests).toBe(false);
@@ -189,7 +200,7 @@ describe("ChallengeInterface: build without a verdict", () => {
     const summary = h.aiPane?.getTestSummary();
 
     await build();
-    await screen.findByText(UNAVAILABLE_COPY);
+    await waitFor(() => expect(notice()).toBeInTheDocument());
 
     expect(testsTab()).toHaveTextContent("0/2");
     expect(h.aiPane?.getTestSummary()).toBe(summary);
@@ -202,13 +213,13 @@ describe("ChallengeInterface: build without a verdict", () => {
     renderChallenge();
 
     await build();
-    await screen.findByText(UNAVAILABLE_COPY);
+    await waitFor(() => expect(notice()).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(h.buildProgram).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.queryByText(UNAVAILABLE_COPY)).not.toBeInTheDocument()
+      expect(screen.queryAllByText(UNAVAILABLE_COPY)).toHaveLength(0)
     );
     await waitFor(() => expect(testsTab()).toHaveTextContent("2/2"));
   });

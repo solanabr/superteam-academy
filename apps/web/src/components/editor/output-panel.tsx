@@ -282,15 +282,18 @@ export function OutputPanel({
       )}
     >
       {/* Always mounted, so screen readers hear each message when it arrives:
-          the run in flight, then its result. */}
+          the run in flight, then its result. A run without a verdict says so,
+          not the verdict of an earlier run. */}
       <div role="status" className="sr-only">
         {isRunning
           ? (runningLabel ?? `${t("runCode")}...`)
-          : hasTestResults
-            ? allPassed
-              ? t("testsPassed")
-              : t("testsFailed")
-            : null}
+          : serviceFailure
+            ? t(SERVICE_FAILURE_KEYS[serviceFailure])
+            : hasTestResults
+              ? allPassed
+                ? t("testsPassed")
+                : t("testsFailed")
+              : null}
       </div>
       <Tabs
         value={activeTab}
@@ -347,11 +350,9 @@ export function OutputPanel({
           ) : serviceFailure ? (
             /* The build gave no verdict. Neutral, not the danger treatment of
                a failed run: nothing here is about the learner's code. Any
-               earlier run's rows stay as they were in the Tests tab. */
-            <div
-              role="status"
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border p-3 [background:var(--input)]"
-            >
+               earlier run's rows stay as they were in the Tests tab. The
+               status region above announces it. */
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border p-3 [background:var(--input)]">
               <Warning
                 size={16}
                 weight="duotone"

@@ -3,7 +3,13 @@
 // program..."), and every way the build can end clears that message: a
 // verdict (pass or fail), no verdict (service unavailable), and a thrown error.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { TestCase } from "@superteam-lms/types";
 import { resetAnalyticsEventDedupeForTests } from "@/lib/analytics/events";
@@ -103,6 +109,10 @@ const announced = () =>
     .find((text) => text === BUILDING) ?? null;
 const outputTab = () => screen.getByRole("tab", { name: /^output$/i });
 const testsTab = () => screen.getByRole("tab", { name: /test cases/i });
+// The notice as the Output tab shows it. The status region outside the tabs
+// repeats its text for screen readers.
+const notice = () =>
+  within(screen.getByRole("tabpanel")).queryByText(UNAVAILABLE_COPY);
 
 /** Click Build and wait until the build request is in flight. */
 // Waits for this click's own call: the runner defers it a tick, so a
@@ -169,7 +179,7 @@ describe("ChallengeInterface: build in flight", () => {
     await waitFor(() => expect(shown()).toBe(true));
     answer.resolve(unavailable);
 
-    expect(await screen.findByText(UNAVAILABLE_COPY)).toBeInTheDocument();
+    await waitFor(() => expect(notice()).toBeInTheDocument());
     expect(shown()).toBe(false);
   });
 
@@ -241,6 +251,64 @@ describe("ChallengeInterface: build in flight, follow-ups", () => {
 
     answer.resolve(compileError);
     await waitFor(() => expect(shown()).toBe(false));
+  });
+
+  it("keeps a pass for the AI Partner through Clear, and Reset drops it", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(true), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
+
+    // Clear empties the Output tab, but the last verdict is still a pass, so
+    // Propose (a billed turn) stays away: idle, and in a re-run.
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.a11y.clearOutput })
+    );
+    expect(h.solutionPassed.at(-1)).toBe(true);
+    const answer = deferred<typeof compiled>();
+    await startBuild(answer.promise);
+    await waitFor(() => expect(shown()).toBe(true));
+    expect(h.solutionPassed.at(-1)).toBe(true);
+    answer.resolve(compiled);
+    await waitFor(() => expect(shown()).toBe(false));
+
+    // Reset puts the starter code back: no pass on record.
+    fireEvent.click(screen.getByLabelText("Reset Code"));
+    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(false));
+  });
+
+  it("keeps a pass through a build with no verdict", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    await waitFor(() => expect(h.solutionPassed.at(-1)).toBe(true), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
+
+    await startBuild(Promise.resolve(unavailable));
+    await waitFor(() => expect(notice()).toBeInTheDocument());
+    expect(h.solutionPassed.at(-1)).toBe(true);
+  });
+
+  it("announces a build with no verdict after a pass, not the pass", async () => {
+    renderChallenge();
+    await startBuild(Promise.resolve(compiled));
+    await waitFor(() => expect(testsTab()).toHaveTextContent("1/1"), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(buildButton()).not.toBeDisabled());
+
+    await startBuild(Promise.resolve(unavailable));
+    const spoken = () =>
+      screen.getAllByRole("status").map((el) => el.textContent);
+    await waitFor(() => expect(spoken()).toContain(UNAVAILABLE_COPY));
+    expect(spoken()).not.toContain(messages.lesson.testsPassed);
+    // One region speaks it: the visible notice has no status role of its own.
+    expect(spoken().filter((text) => text === UNAVAILABLE_COPY)).toHaveLength(
+      1
+    );
   });
 
   it("mounts the status region before the message arrives", async () => {

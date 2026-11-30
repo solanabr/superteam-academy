@@ -128,8 +128,9 @@ harness, to pick the answer:
 | `// walk:none`     | A failed build with an empty `diagnostics` list             |
 | `// walk:pass`     | A successful build: every test row passes                   |
 
-Add `// walk:slow` next to any of them to hold the answer for 15 seconds, so the
-editor's in-flight state can be seen.
+`// walk:pass` wins over the other markers: with it, the build passes whatever
+else the code holds. Add `// walk:slow` next to any of them to hold the answer
+for 15 seconds, so the editor's in-flight state can be seen.
 
 ## What does not work in a walk
 

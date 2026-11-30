@@ -355,7 +355,9 @@ describe("build service notice", () => {
       />
     );
 
-    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("tabpanel")).getByText(copy)
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetryBuild).toHaveBeenCalledTimes(1);
   });
@@ -383,7 +385,9 @@ describe("build service notice", () => {
       "aria-selected",
       "true"
     );
-    expect(screen.getByText(/isn't your code/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("tabpanel")).getByText(/isn't your code/)
+    ).toBeInTheDocument();
     // The earlier run's rows and count are still what the Tests tab holds.
     expect(screen.getByRole("tab", { name: /test cases/i })).toHaveTextContent(
       "1/3"
