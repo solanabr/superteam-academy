@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { sessionIsInvalid } from "@/lib/supabase/session-check";
 import { logError, logEvent } from "@/lib/logging";
 import { ERROR_IDS } from "@/constants/errorIds";
 import { isRateLimited } from "@/lib/rate-limit";
@@ -121,10 +122,19 @@ export async function POST(
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return fail(401, "rejected", "Authentication required");
+      if (sessionIsInvalid(authError))
+        return fail(401, "session", "Authentication required");
+      // The session check itself failed (a timeout, or the auth service is
+      // down). The session may be fine, so this is a retry, not a sign-in.
+      logEvent({
+        event: "build-program.session-check-failed",
+        context: { status: authError?.status ?? null },
+      });
+      return fail(503, "unavailable", "Could not check the session");
     }
 
     // 2. Rate limit (5 builds/min per user)

@@ -1,6 +1,7 @@
 /* eslint-disable import/order -- vi.mock calls must precede importing the route. */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
+import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
 
@@ -199,13 +200,41 @@ describe("POST /api/build-program", () => {
     expect(unavailableEvents()).toHaveLength(1);
   });
 
-  it("signed out → 401 rejected", async () => {
+  it("signed out → 401 session", async () => {
     h.getUser.mockResolvedValue({ data: { user: null } });
 
     const { status, body } = await call();
 
     expect(status).toBe(401);
-    expect(body.kind).toBe("rejected");
+    expect(body.kind).toBe("session");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a session the auth service refuses → 401 session", async () => {
+    h.getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthApiError("invalid JWT", 401, "bad_jwt"),
+    });
+
+    const { status, body } = await call();
+
+    expect(status).toBe(401);
+    expect(body.kind).toBe("session");
+  });
+
+  it("the session check times out or the auth service is down → 503 unavailable, not a sign-in", async () => {
+    for (const error of [
+      new AuthRetryableFetchError("fetch failed", 0),
+      new AuthRetryableFetchError("gateway timeout", 504),
+      new AuthApiError("down", 500, undefined),
+    ]) {
+      h.getUser.mockResolvedValue({ data: { user: null }, error });
+
+      const { status, body } = await call();
+
+      expect(status).toBe(503);
+      expect(body.kind).toBe("unavailable");
+    }
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

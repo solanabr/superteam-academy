@@ -27,7 +27,8 @@ export interface BuildProgramResponse extends BuildResult {
 function kindFromStatus(status: number): BuildFailureKind {
   if (status === 504) return "timeout";
   if (status === 429) return "busy";
-  if (status === 400 || status === 401) return "rejected";
+  if (status === 401) return "session";
+  if (status === 400) return "rejected";
   return "unavailable";
 }
 
@@ -58,10 +59,14 @@ export async function buildProgram(
     const body = (await response
       .json()
       .catch(() => ({}))) as Partial<BuildProgramResponse>;
+    // A 401 is an expired session whatever the body says (an older route
+    // answered it as "rejected"), so it never reads like a build error.
     return failure(
-      isBuildFailureKind(body.kind)
-        ? body.kind
-        : kindFromStatus(response.status),
+      response.status === 401
+        ? "session"
+        : isBuildFailureKind(body.kind)
+          ? body.kind
+          : kindFromStatus(response.status),
       typeof body.error === "string"
         ? body.error
         : `Server error (${response.status})`

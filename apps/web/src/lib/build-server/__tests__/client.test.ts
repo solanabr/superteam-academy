@@ -48,7 +48,7 @@ describe("buildProgram", () => {
     [504, "timeout"],
     [429, "busy"],
     [400, "rejected"],
-    [401, "rejected"],
+    [401, "session"],
     [500, "unavailable"],
     [502, "unavailable"],
     [503, "unavailable"],

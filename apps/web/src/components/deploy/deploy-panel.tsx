@@ -19,6 +19,11 @@ import {
 import { useTranslations } from "next-intl";
 import { Rocket } from "@phosphor-icons/react";
 import { celebrate } from "@/lib/gamification/celebration";
+import {
+  isRunInFlight,
+  RUN_STATE_EVENT,
+  type RunStateDetail,
+} from "@/lib/lessons/run-state";
 import { useAuth } from "@/lib/auth/auth-provider";
 import { trackEvent } from "@/lib/analytics";
 import { signLabDeployProof } from "@/lib/deploy/lab-deploy-proof";
@@ -91,7 +96,6 @@ type PanelState = "ready" | "deploying" | "success" | "paused" | "error";
 
 /** The lesson's submit path, reached from the success card. */
 const REQUEST_SUBMIT_EVENT = "superteam:request-submit";
-const RUN_STATE_EVENT = "superteam:run-state";
 
 /** Analytics label for the deploy's signer: always the lab key. */
 const SIGNER_KIND = "lab";
@@ -710,11 +714,13 @@ export function DeployPanel({
 
   // A run or build in the editor: the card's Submit waits for it, the same as
   // the editor's own Submit.
-  const [runInFlight, setRunInFlight] = useState(false);
+  // A card that mounts mid-run (enrolment landing during a build) reads the
+  // current state, then follows each change.
+  const [runInFlight, setRunInFlight] = useState(() => isRunInFlight(lessonId));
   useEffect(() => {
+    setRunInFlight(isRunInFlight(lessonId));
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ lessonId: string; running: boolean }>)
-        .detail;
+      const detail = (e as CustomEvent<RunStateDetail>).detail;
       if (detail?.lessonId === lessonId)
         setRunInFlight(detail.running === true);
     };

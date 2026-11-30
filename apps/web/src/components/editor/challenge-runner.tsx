@@ -1064,8 +1064,10 @@ export function ChallengeRunner({
           if (overtaken()) return;
           if ("serviceFailure" in result) {
             // No verdict on what is in the editor now, so an earlier pass no
-            // longer offers Submit. Still not a failed run.
-            setAllPassed(false);
+            // longer offers Submit. Still not a failed run. An expired session
+            // leaves the last verdict standing: Submit sends the code on
+            // screen, which the server grades again once the learner is back.
+            if (result.serviceFailure !== "session") setAllPassed(false);
             onServiceFailure?.(result.serviceFailure);
             return;
           }

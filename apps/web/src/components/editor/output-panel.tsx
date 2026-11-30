@@ -20,6 +20,7 @@ const SERVICE_FAILURE_KEYS = {
   unavailable: "buildUnavailable",
   busy: "buildBusy",
   timeout: "buildTimeout",
+  session: "buildSessionExpired",
 } as const satisfies Record<BuildServiceFailure, string>;
 
 /** Max characters of captured stdout/stderr rendered in the Output tab. */
@@ -193,6 +194,7 @@ export function OutputPanel({
   tests,
   serviceFailure,
   onRetryBuild,
+  onSignIn,
   onSelectMarker,
   runningLabel,
   onExplainError,
@@ -362,16 +364,28 @@ export function OutputPanel({
               <p className="min-w-0 flex-1 text-sm text-text">
                 {t(SERVICE_FAILURE_KEYS[serviceFailure])}
               </p>
-              {onRetryBuild && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={onRetryBuild}
-                >
-                  {tCommon("retry")}
-                </Button>
-              )}
+              {serviceFailure === "session"
+                ? // A retry would be refused again: signing in is the fix.
+                  onSignIn && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={onSignIn}
+                    >
+                      {tCommon("signIn")}
+                    </Button>
+                  )
+                : onRetryBuild && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={onRetryBuild}
+                    >
+                      {tCommon("retry")}
+                    </Button>
+                  )}
             </div>
           ) : executionResult ? (
             <div className="space-y-2">

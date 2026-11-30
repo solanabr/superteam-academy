@@ -110,6 +110,15 @@ describe("completionErrorKey — non-403 statuses", () => {
     );
   });
 
+  it("401 → sign in again, not the generic retry copy", () => {
+    expect(completionErrorKey(401, undefined, mixed)).toBe(
+      "completionSessionExpired"
+    );
+    expect(completionErrorKey(401, "quiz_failed", quizOnly)).toBe(
+      "completionSessionExpired"
+    );
+  });
+
   it("anything else → generic copy", () => {
     expect(completionErrorKey(500, undefined, mixed)).toBe(
       "completionFailedGeneric"
