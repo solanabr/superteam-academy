@@ -288,14 +288,17 @@ test("settings.json runs one guard hook on every Bash call, failing closed", () 
   );
   // An `if` filter is matched against argv, case-sensitively: a heredoc body,
   // an upper-case name or a glob would skip the guards. So there is none.
-  assert.equal(hooks.length, 1);
-  const [h] = hooks;
-  assert.equal(h.matcher, "Bash");
+  const bash = hooks.filter((h) => h.matcher === "Bash");
+  assert.equal(bash.length, 1);
+  const [h] = bash;
   assert.equal(h.type, "command");
   assert.equal(h.if, undefined);
   assert.equal(h.onFailure, "block");
-  assert.match(h.command, /\$CLAUDE_PROJECT_DIR\/\.claude\/hooks\/guard\.mjs/);
-  assert.ok(fs.existsSync(path.join(hooksDir, "guard.mjs")));
+  assert.match(
+    h.command,
+    /\$CLAUDE_PROJECT_DIR\/\.claude\/hooks\/stbr-guard\/guard\.mjs" --repo superteam-academy$/
+  );
+  assert.ok(fs.existsSync(path.join(hooksDir, "stbr-guard", "guard.mjs")));
 });
 
 test("guard.mjs runs every guard: one denial from each through the one hook", () => {
