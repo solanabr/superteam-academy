@@ -15,6 +15,8 @@ const SECRETS = [
   "learner@example.com",
   "fixture-wallet",
 ];
+/** Sits in element attributes, like the user menu's copy button and the proof pill. */
+const ADDRESS = "AttrFixtureWa11et1111111111111111111111111";
 
 interface SentRequest {
   url: string;
@@ -92,14 +94,26 @@ describe("PostHog pipeline", () => {
     });
     facade.identifyPostHogUser("user-1");
     posthog.reloadFeatureFlags();
+
+    document.body.innerHTML = `
+      <button type="button" title="${ADDRESS}">Copy address</button>
+      <a href="https://explorer.solana.com/address/${ADDRESS}"
+         aria-label="View ${ADDRESS} on Solana Explorer">Proof</a>`;
+    for (const el of document.body.querySelectorAll<HTMLElement>("button, a")) {
+      // jsdom can't navigate, and autocapture reads the click either way.
+      el.addEventListener("click", (event) => event.preventDefault());
+      el.click();
+    }
+
     // $identify goes at once; other events wait for the batch queue's timer.
     await vi.waitFor(
-      () =>
-        expect(
-          sentTo("/e/")
-            .map((r) => r.body)
-            .join()
-        ).toContain('"$pageview"'),
+      () => {
+        const sent = sentTo("/e/")
+          .map((r) => r.body)
+          .join();
+        expect(sent).toContain('"$pageview"');
+        expect(sent).toContain('"$autocapture"');
+      },
       { timeout: 8_000, interval: 100 }
     );
   }, 15_000);
@@ -120,6 +134,16 @@ describe("PostHog pipeline", () => {
     // Readable bytes, or the absences below would prove nothing.
     expect(bytes).toContain('"$identify"');
     for (const secret of SECRETS) expect(bytes).not.toContain(secret);
+  });
+
+  it("sends autocaptured clicks without the attribute values", () => {
+    const bytes = sentTo("/e/")
+      .map((r) => r.body)
+      .join("\n");
+
+    expect(bytes).toContain('"$autocapture"');
+    expect(bytes).toContain("Copy address");
+    expect(bytes).not.toContain(ADDRESS);
   });
 
   it("keeps host, path and campaign on the page URL it sends", () => {
