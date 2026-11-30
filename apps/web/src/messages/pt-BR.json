@@ -1441,6 +1441,10 @@
         "syncFor": "Falha na sincronização de {title}",
         "commitContent": "Falha no commit de conteúdo"
       },
+      "notices": {
+        "alreadySynced": "{title} já está sincronizado. Nada mudou on-chain.",
+        "warning": "{title}: {message}"
+      },
       "contentDrift": {
         "drifted": "Conteúdo desatualizado",
         "blocked": "Conteúdo bloqueado",
@@ -1473,6 +1477,7 @@
       },
       "recreate": {
         "summaryPill": "Divergência imutável — {count, plural, one {# campo} other {# campos}}",
+        "lessonCountReason": "Lições {from} → {to}: o programa pode aumentar o número de lições, mas nunca diminuir, então este curso precisa ser recriado.",
         "cardHeading": "Divergência imutável — recriação necessária",
         "cardIntro": "Estes campos são definidos uma única vez no deploy e update_course não pode alterá-los. A única correção é fechar e recriar o curso on-chain.",
         "creatorEmphasis": "Divergência de criador: Course.creator é o destinatário imutável da recompensa de XP. Até o curso ser recriado, cada recompensa de criador é paga à carteira errada.",

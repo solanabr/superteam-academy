@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { blockingImmutableDiffs } from "@/lib/admin/sync-diff";
+import { blockingImmutableDiffs, type DiffEntry } from "@/lib/admin/sync-diff";
 import type { CourseStatus } from "@/app/[locale]/admin/admin-status-types";
 import { StatusBadge, ContentDriftBadge } from "./status-badge";
 import { SyncDiffView } from "./sync-diff-view";
@@ -16,6 +16,30 @@ import { AdminDisclosure } from "./admin-disclosure";
 interface CourseSyncTableProps {
   courses: CourseStatus[];
   onRefresh: () => void;
+}
+
+/** What a successful sync answer says beyond `ok`. */
+interface SyncAnswer {
+  action?: string;
+  warning?: string;
+}
+
+/**
+ * A lesson-count decrease among the blocking diffs: the program can raise the
+ * count but never lower it, so it is a reason for a recreate on every cluster.
+ */
+function lessonCountDecrease(
+  diffs: readonly DiffEntry[]
+): { from: number; to: number } | null {
+  const d = diffs.find((x) => x.field === "lessonCount");
+  if (
+    !d ||
+    typeof d.onChainValue !== "number" ||
+    typeof d.contentValue !== "number" ||
+    d.contentValue >= d.onChainValue
+  )
+    return null;
+  return { from: d.onChainValue, to: d.contentValue };
 }
 
 /**
@@ -37,6 +61,11 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What a successful sync did beyond refreshing the table: a no-op says so,
+  // and a warning (the credential collection could not be created or bound)
+  // stays on screen. The table refresh alone shows neither.
+  const [synced, setSynced] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   // Course whose deploy/redeploy is pending confirmation in the change preview
   // (SP3-C Task 2: per-row deploy opens the preview instead of firing).
   const [previewCourse, setPreviewCourse] = useState<CourseStatus | null>(null);
@@ -51,9 +80,30 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
     );
   }
 
+  function clearMessages(): void {
+    setError(null);
+    setSynced([]);
+    setWarnings([]);
+  }
+
+  // Records what a successful sync answer says for one course.
+  async function noteAnswer(res: Response, title: string): Promise<void> {
+    const data = (await res.json().catch(() => ({}))) as SyncAnswer;
+    if (data.action === "noop")
+      setSynced((list) => [...list, t("notices.alreadySynced", { title })]);
+    const warning = data.warning;
+    if (warning)
+      setWarnings((list) => [
+        ...list,
+        t("notices.warning", { title, message: warning }),
+      ]);
+  }
+
   async function handleSync(courseId: string) {
     setSyncing(courseId);
-    setError(null);
+    clearMessages();
+    const title =
+      courses.find((c) => c.contentId === courseId)?.title ?? courseId;
     try {
       const res = await fetch("/api/admin/courses/sync", {
         method: "POST",
@@ -64,6 +114,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
         const data = (await res.json()) as { error?: string };
         actionError(data.error, "sync");
       } else {
+        await noteAnswer(res, title);
         onRefresh();
       }
     } catch (e) {
@@ -155,7 +206,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
       return;
     }
     setSyncingAll(true);
-    setError(null);
+    clearMessages();
     for (const course of syncable) {
       setSyncing(course.contentId);
       try {
@@ -174,6 +225,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
           onRefresh();
           break;
         }
+        await noteAnswer(res, course.title);
       } catch (e) {
         setError(
           e instanceof Error
@@ -204,6 +256,26 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
           {error}
         </div>
       )}
+      {warnings.length > 0 && (
+        <div
+          role="alert"
+          className="mb-3 space-y-1 rounded-md border border-streak bg-streak-light p-3 text-sm text-streak"
+        >
+          {warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+        </div>
+      )}
+      {synced.length > 0 && (
+        <div
+          role="status"
+          className="mb-3 space-y-1 rounded-md border border-border bg-subtle p-3 text-sm text-text-2"
+        >
+          {synced.map((m) => (
+            <p key={m}>{m}</p>
+          ))}
+        </div>
+      )}
       {syncableCount > 0 && (
         <div className="mb-3 flex justify-end">
           <AdminButton
@@ -220,24 +292,26 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
       <AdminTableShell
         columns={[
           { key: "course", label: t("table.course"), headClassName: "pr-4" },
+          // Below `sm` the Lessons and XP columns give their width to the
+          // action column, so Sync is reachable without a sideways scroll.
           {
             key: "lessons",
             label: t("table.lessons"),
             align: "center",
-            headClassName: "pr-4",
+            headClassName: "hidden pr-4 sm:table-cell",
           },
           {
             key: "xpPerLesson",
             label: t("table.xpPerLesson"),
             align: "center",
-            headClassName: "pr-4",
+            headClassName: "hidden pr-4 sm:table-cell",
           },
           { key: "status", label: t("table.status"), headClassName: "pr-4" },
           {
             key: "action",
             label: t("table.action"),
             align: "right",
-            headClassName: "w-44",
+            headClassName: "sm:w-44",
           },
         ]}
       >
@@ -248,6 +322,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
             course.legacyTrackOnly === true
           );
           const hasImmutableMismatch = immutableDiffs.length > 0;
+          const lostLessons = lessonCountDecrease(immutableDiffs);
           const legacyTrack = course.legacyTrackOnly === true;
           const canSync =
             !course.isDraft &&
@@ -267,7 +342,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
                   mismatch/diff row expands the Course cell. */}
               <td className="py-3 pr-4 align-top">
                 <div className="font-medium text-text">{course.title}</div>
-                <div className="mt-0.5 font-mono text-xs text-text-3">
+                <div className="mt-0.5 break-all font-mono text-xs text-text-3">
                   {course.slug}
                 </div>
                 {course.missingFields.length > 0 && (
@@ -307,21 +382,26 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
                     />
                   </AdminDisclosure>
                 )}
+                {lostLessons && (
+                  <p className="mt-2 text-xs text-danger">
+                    {t("recreate.lessonCountReason", lostLessons)}
+                  </p>
+                )}
               </td>
-              <td className="py-3 pr-4 text-center align-top text-text">
+              <td className="hidden py-3 pr-4 text-center align-top text-text sm:table-cell">
                 {course.lessonCount === 0 ? (
                   <span className="text-streak">—</span>
                 ) : (
                   course.lessonCount
                 )}
               </td>
-              <td className="py-3 pr-4 text-center align-top text-text">
+              <td className="hidden py-3 pr-4 text-center align-top text-text sm:table-cell">
                 {course.contentXpPerLesson ?? "—"}
               </td>
               <td className="py-3 pr-4 align-top">
                 {/* min-w reserves the badge column so wrapping there never
                     ripples the Course/Action columns' widths. */}
-                <div className="flex min-w-[7.5rem] flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 sm:min-w-[7.5rem]">
                   <StatusBadge status={course.onChainStatus} />
                   <ContentDriftBadge
                     onChainStatus={course.onChainStatus}
@@ -334,7 +414,7 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
                 </div>
               </td>
               <td className="py-3 text-right align-top">
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-col items-end gap-2 sm:flex-row sm:justify-end">
                   {canSync && (
                     <AdminButton
                       variant="primary"
@@ -348,17 +428,20 @@ export function CourseSyncTable({ courses, onRefresh }: CourseSyncTableProps) {
                       dedicated action, never by the field deploy/redeploy above
                       (which posts `{ courseId }` alone). Shown only while the
                       course is deployed-but-stale. */}
-                  {course.chainDrift === "content_stale" && (
-                    <AdminButton
-                      variant="neutral"
-                      onClick={() => void handleCommitContent(course.contentId)}
-                      disabled={isSyncing}
-                    >
-                      {isSyncing
-                        ? t("actions.working")
-                        : t("actions.commitContent")}
-                    </AdminButton>
-                  )}
+                  {course.chainDrift === "content_stale" &&
+                    !hasImmutableMismatch && (
+                      <AdminButton
+                        variant="neutral"
+                        onClick={() =>
+                          void handleCommitContent(course.contentId)
+                        }
+                        disabled={isSyncing}
+                      >
+                        {isSyncing
+                          ? t("actions.working")
+                          : t("actions.commitContent")}
+                      </AdminButton>
+                    )}
                   {course.onChainStatus === "synced" &&
                     (course.isActive === false ? (
                       <AdminButton
