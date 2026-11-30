@@ -58,7 +58,36 @@
       "Read(~/.config/solana/cli/config.yml)",
       "mcp__plugin_supabase_supabase",
       "mcp__dbd5cdaf-3f5f-4789-9ff5-decf5836df3d",
-      "mcp__claude_ai_Supabase"
+      "mcp__claude_ai_Supabase",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)",
+      "Edit(/.mcp.json)",
+      "Edit(/.git/config)",
+      "Edit(/.git/hooks/**)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/.claude/settings.local.json)",
+      "Read(//**/.env)",
+      "Read(//**/.env.local)",
+      "Read(//**/.env.*.local)",
+      "Read(//**/.env.production*)",
+      "Read(//**/.env.development*)",
+      "Read(//**/.env.staging*)",
+      "Read(//**/.env.test*)",
+      "Read(//**/.dev.vars)",
+      "Read(//**/.dev.vars.local)",
+      "Read(//**/.dev.vars.*.local)",
+      "Read(//**/.dev.vars.production*)",
+      "Read(//**/.dev.vars.staging*)",
+      "Read(//**/.dev.vars.test*)",
+      "Read(//**/.dev.vars.e2e-backup)",
+      "Read(//**/deploy-secrets.env)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.netrc)",
+      "Read(~/.git-credentials)",
+      "Read(//**/com.vercel.cli/auth.json)",
+      "Read(~/.supabase/access-token)",
+      "Read(~/.config/solana/id.json)"
     ],
     "ask": [
       "Edit(/.mcp.json)",
@@ -87,8 +116,41 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs\"",
-            "timeout": 120,
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stbr-guard/guard.mjs\" --repo superteam-academy",
+            "timeout": 20,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stbr-guard/guard.mjs\" --repo superteam-academy",
+            "timeout": 20,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stbr-guard/guard.mjs\" --repo superteam-academy",
+            "timeout": 20,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/stbr-guard/guard.mjs\" --repo superteam-academy",
+            "timeout": 20,
             "onFailure": "block"
           }
         ]

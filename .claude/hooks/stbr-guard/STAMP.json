@@ -1,0 +1,13 @@
+{
+  "source": "stbr-guard",
+  "commit": "01ca728a9770cbeb78f042f32d5e892298e97284",
+  "repo": "superteam-academy",
+  "folder": "ef004f4be15e30bf2c428a131e6db47779eaeb10726aaf90ef8bd7a6e3689b3c",
+  "files": {
+    "guard.mjs": "5eb22dbd2c39a1d8ade631b06eabee382d10e48bdabd370abea6a8e6f318cf62",
+    "rules.mjs": "1511d2713dce84a25138ebf723f612a3e9016bbcbe290c5bfb5eb751f0b455ff",
+    "lib/command.mjs": "ea71136a8a02456a7c570e3570e1908db2ff459df967423e976c79cb1e40143a",
+    "lib/paths.mjs": "cb3d2b5924befe82467f83b409da446a3c6f08800c810ad8b7d112e00afd8adc",
+    "lib/shell.mjs": "15e1b7a8db8f85662708093d2738c5f66bb713fd2efeb93b2dcc678fdb4b9802"
+  }
+}
