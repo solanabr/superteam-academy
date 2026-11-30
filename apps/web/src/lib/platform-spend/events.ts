@@ -21,7 +21,6 @@ export interface ServerEvent {
 }
 
 export interface SettledSpend {
-  signature: string;
   action: string;
   status: "confirmed" | "failed";
   payerRole: PayerRole;
@@ -29,14 +28,18 @@ export interface SettledSpend {
   rentLamports: number;
   refundLamports: number;
   courseId: string | null;
-  userId: string | null;
   cluster: string;
 }
 
+/**
+ * Sent under the platform id, so it creates no person, and with no transaction
+ * signature: a signature resolves to the learner's wallet. The spend ledger
+ * keeps both the signature and the user id.
+ */
 export function spendSettledEvent(spend: SettledSpend): ServerEvent {
   return {
     event: "platform_spend_settled",
-    distinctId: spend.userId ?? PLATFORM_DISTINCT_ID,
+    distinctId: PLATFORM_DISTINCT_ID,
     properties: {
       action: spend.action,
       status: spend.status,
@@ -48,7 +51,6 @@ export function spendSettledEvent(spend: SettledSpend): ServerEvent {
       payer_role: spend.payerRole,
       ...(spend.courseId ? { course_id: spend.courseId } : {}),
       cluster: spend.cluster,
-      signature: spend.signature,
     },
   };
 }

@@ -206,7 +206,7 @@ describe("settleRows", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toEqual({
       event: "platform_spend_settled",
-      distinctId: "user-7",
+      distinctId: "platform",
       properties: {
         action: "complete_lesson",
         status: "confirmed",
@@ -217,10 +217,11 @@ describe("settleRows", () => {
         payer_role: "sponsor",
         course_id: "course-x",
         cluster: "devnet",
-        signature: "SIG1",
       },
     });
-    // No wallet address anywhere in the event.
+    // No wallet address, signature or learner id anywhere in the event.
+    expect(JSON.stringify(events[0])).not.toContain("SIG1");
+    expect(JSON.stringify(events[0])).not.toContain("user-7");
     expect(JSON.stringify(events[0])).not.toContain(learner.toBase58());
     expect(JSON.stringify(events[0])).not.toContain(sponsor.toBase58());
   });

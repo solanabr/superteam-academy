@@ -23,9 +23,8 @@ function assertNoPiiKeys(properties: Record<string, unknown>) {
 }
 
 describe("spend events", () => {
-  it("platform_spend_settled carries amounts and net, keyed to the learner", () => {
+  it("platform_spend_settled carries amounts and net, under the platform id, with no signature", () => {
     const event = spendSettledEvent({
-      signature: "SIG",
       action: "credential",
       status: "confirmed",
       payerRole: "sponsor",
@@ -33,18 +32,17 @@ describe("spend events", () => {
       rentLamports: 3_000_000,
       refundLamports: 1_000,
       courseId: "course-x",
-      userId: "user-1",
       cluster: "mainnet",
     });
 
-    expect(event.distinctId).toBe("user-1");
+    expect(event.distinctId).toBe("platform");
     expect(event.properties.net_lamports).toBe(5_000 + 3_000_000 - 1_000);
+    expect(event.properties).not.toHaveProperty("signature");
     assertNoPiiKeys(event.properties);
   });
 
-  it("omits course_id when unknown and falls back to the platform id", () => {
+  it("omits course_id when unknown", () => {
     const event = spendSettledEvent({
-      signature: "SIG",
       action: "achievement",
       status: "confirmed",
       payerRole: "sponsor",
@@ -52,11 +50,9 @@ describe("spend events", () => {
       rentLamports: 0,
       refundLamports: 0,
       courseId: null,
-      userId: null,
       cluster: "devnet",
     });
 
-    expect(event.distinctId).toBe("platform");
     expect(event.properties).not.toHaveProperty("course_id");
   });
 
