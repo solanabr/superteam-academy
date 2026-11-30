@@ -15,11 +15,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const hooksDir = path.resolve(here, "..");
 const projectDir = path.resolve(hooksDir, "..", "..");
 const KEY = "00000000-e2e-secret-key";
+const HOOKS = [
+  "guard.mjs",
+  "guard-git.mjs",
+  "guard-solana.mjs",
+  "guard-merge.mjs",
+  "guard-deploy.mjs",
+];
 
-function runHook(name, command, env = {}) {
+function runHook(name, command, env = {}, cwd = projectDir) {
   const payload = {
     session_id: "test",
-    cwd: projectDir,
+    cwd,
     hook_event_name: "PreToolUse",
     tool_name: "Bash",
     tool_input: { command, description: "test" },
@@ -28,6 +35,7 @@ function runHook(name, command, env = {}) {
     input: JSON.stringify(payload),
     encoding: "utf8",
     env: { ...process.env, ...env },
+    cwd,
   });
 }
 
@@ -64,13 +72,35 @@ test("guard-git: blocks a CI-skip marker in a commit message", () => {
   );
 });
 
-test("guard-git: ignores non-Bash payloads and empty input", () => {
-  const r = spawnSync(
-    process.execPath,
-    [path.join(hooksDir, "guard-git.mjs")],
-    { input: "", encoding: "utf8" }
-  );
-  assert.equal(r.status, 0);
+test("every guard ignores a non-Bash payload", () => {
+  for (const name of HOOKS) {
+    const r = spawnSync(process.execPath, [path.join(hooksDir, name)], {
+      input: JSON.stringify({ tool_name: "Read", tool_input: {} }),
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, name);
+  }
+});
+
+test("every guard blocks input it can't read", () => {
+  const inputs = [
+    "",
+    "not json",
+    "[]",
+    "null",
+    JSON.stringify({ tool_name: "Bash", tool_input: {} }),
+    JSON.stringify({ tool_name: "Bash", tool_input: { command: 42 } }),
+  ];
+  for (const name of HOOKS) {
+    for (const input of inputs) {
+      const r = spawnSync(process.execPath, [path.join(hooksDir, name)], {
+        input,
+        encoding: "utf8",
+      });
+      assert.equal(r.status, 2, `${name} with ${JSON.stringify(input)}`);
+      assert.match(r.stderr, /couldn't read the command/);
+    }
+  }
 });
 
 test("guard-solana: blocks public devnet from the CLI config and never prints the URL", () => {
@@ -84,15 +114,22 @@ test("guard-solana: blocks public devnet from the CLI config and never prints th
   assert.doesNotMatch(r.stderr + r.stdout, new RegExp(KEY));
 });
 
-test("guard-solana: allows a Helius devnet deploy from the CLI config", () => {
+test("guard-solana: a deploy needs its cluster on the command line, not the CLI config", () => {
   const home = solanaHome(`https://devnet.helius-rpc.com/?api-key=${KEY}`);
-  const r = runHook(
+  const fromConfig = runHook(
     "guard-solana.mjs",
     "solana program deploy target/deploy/x.so",
     { HOME: home }
   );
-  assert.equal(r.status, 0);
-  assert.equal(r.stderr + r.stdout, "");
+  assert.equal(fromConfig.status, 2);
+  assert.match(fromConfig.stderr, /in the same command/);
+  const explicit = runHook(
+    "guard-solana.mjs",
+    'solana program deploy target/deploy/x.so --url "$HELIUS_DEVNET_RPC"',
+    { HELIUS_DEVNET_RPC: `https://devnet.helius-rpc.com/?api-key=${KEY}` }
+  );
+  assert.equal(explicit.status, 0);
+  assert.equal(explicit.stderr + explicit.stdout, "");
 });
 
 test("guard-solana: blocks a mainnet deploy whatever the config says", () => {
@@ -104,6 +141,38 @@ test("guard-solana: blocks a mainnet deploy whatever the config says", () => {
   );
   assert.equal(r.status, 2);
   assert.match(r.stderr, /mainnet/);
+});
+
+test("guard-solana: anchor test --skip-deploy in a mainnet Anchor.toml workspace needs a devnet or local cluster flag", () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "guard-anchor-"));
+  fs.writeFileSync(
+    path.join(workspace, "Anchor.toml"),
+    '[provider]\ncluster = "mainnet"\nwallet = "~/.config/solana/id.json"\n'
+  );
+  const bare = runHook(
+    "guard-solana.mjs",
+    "anchor test --skip-deploy",
+    {},
+    workspace
+  );
+  assert.equal(bare.status, 2);
+  assert.match(bare.stderr, /in the same command/);
+  const mainnet = runHook(
+    "guard-solana.mjs",
+    "anchor test --skip-deploy --provider.cluster mainnet",
+    {},
+    workspace
+  );
+  assert.equal(mainnet.status, 2);
+  assert.match(mainnet.stderr, /mainnet/);
+  const devnet = runHook(
+    "guard-solana.mjs",
+    'anchor test --skip-deploy --provider.cluster "$HELIUS_DEVNET_RPC"',
+    { HELIUS_DEVNET_RPC: `https://devnet.helius-rpc.com/?api-key=${KEY}` },
+    workspace
+  );
+  assert.equal(devnet.status, 0);
+  assert.equal(devnet.stderr + devnet.stdout, "");
 });
 
 test("guard-merge: runs the real gh call path against a stub gh", () => {
@@ -210,29 +279,67 @@ test("B1 repros: each guard still sees commands after a heredoc with an apostrop
   }
 });
 
-test("settings.json wires every hook to an existing script, scoped and failing closed", () => {
+test("settings.json runs one guard hook on every Bash call, failing closed", () => {
   const settings = JSON.parse(
     fs.readFileSync(path.join(projectDir, ".claude", "settings.json"), "utf8")
   );
   const hooks = settings.hooks.PreToolUse.flatMap((group) =>
     group.hooks.map((h) => ({ ...h, matcher: group.matcher }))
   );
-  assert.ok(hooks.length >= 3);
-  for (const h of hooks) {
-    assert.equal(h.matcher, "Bash");
-    assert.equal(h.type, "command");
-    assert.match(h.if, /^Bash\(.+\)$/);
-    assert.equal(h.onFailure, "block");
-    const script = h.command.match(/\$CLAUDE_PROJECT_DIR\/(\S+?\.mjs)/)?.[1];
-    assert.ok(
-      script && fs.existsSync(path.join(projectDir, script)),
-      `missing hook script for: ${h.command}`
-    );
+  // An `if` filter is matched against argv, case-sensitively: a heredoc body,
+  // an upper-case name or a glob would skip the guards. So there is none.
+  assert.equal(hooks.length, 1);
+  const [h] = hooks;
+  assert.equal(h.matcher, "Bash");
+  assert.equal(h.type, "command");
+  assert.equal(h.if, undefined);
+  assert.equal(h.onFailure, "block");
+  assert.match(h.command, /\$CLAUDE_PROJECT_DIR\/\.claude\/hooks\/guard\.mjs/);
+  assert.ok(fs.existsSync(path.join(hooksDir, "guard.mjs")));
+});
+
+test("guard.mjs runs every guard: one denial from each through the one hook", () => {
+  const home = solanaHome(`https://devnet.helius-rpc.com/?api-key=${KEY}`);
+  for (const command of [
+    "git push origin HEAD:main",
+    "bash <<'EOF'\ngit push origin HEAD:main\nEOF",
+    "GIT push origin HEAD:main",
+    "solana program deploy x.so -um",
+    "npx vercel --prod",
+    "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=x",
+  ]) {
+    const r = runHook("guard.mjs", command, { HOME: home });
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /^Blocked:/, command);
   }
-  for (const name of ["guard-git.mjs", "guard-solana.mjs", "guard-merge.mjs"]) {
-    assert.ok(
-      hooks.some((h) => h.command.includes(name)),
-      `${name} is not wired`
-    );
+  for (const command of ["git status", "pnpm --filter web test", "ls -la"]) {
+    const r = runHook("guard.mjs", command, { HOME: home });
+    assert.equal(r.status, 0, command);
+  }
+});
+
+test("wrapped commands get the direct decision through the hook scripts", () => {
+  const heavy = "bash /Users/x/st-cloud/.superpowers/sdd/ops/heavy.sh";
+  const blocked = [
+    ["guard-git.mjs", `${heavy} git config user.email bot@x`],
+    ["guard-git.mjs", `${heavy} git push origin HEAD:main`],
+    ["guard-git.mjs", `caffeinate -i git commit -m 'x [skip ci]'`],
+    [
+      "guard-merge.mjs",
+      `${heavy} gh pr merge 999999999 --squash --repo solanabr/does-not-exist-x`,
+    ],
+    ["guard-solana.mjs", `${heavy} solana program deploy x.so -um`],
+    ["guard-solana.mjs", `stdbuf -oL anchor deploy --provider.cluster mainnet`],
+    ["guard-deploy.mjs", `${heavy} npx vercel --prod`],
+    ["guard-deploy.mjs", `flock /tmp/x npx wrangler deploy`],
+  ];
+  for (const [hook, command] of blocked) {
+    const r = runHook(hook, command);
+    assert.equal(r.status, 2, `${hook} let through: ${command}`);
+    assert.match(r.stderr, /^Blocked:/);
+  }
+  for (const hook of HOOKS) {
+    const r = runHook(hook, `${heavy} pnpm --filter web test`);
+    assert.equal(r.status, 0, `${hook} blocked a wrapped test run`);
   }
 });

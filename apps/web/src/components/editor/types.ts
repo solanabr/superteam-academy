@@ -33,6 +33,12 @@ export interface ExecutionResult {
    * first. Absent when the build gave none.
    */
   markers?: EditorMarker[];
+  /**
+   * The localized sentence a failed build shows in place of an error in the
+   * hidden verification file. Absent when the build's first error is in the
+   * learner's own code.
+   */
+  harnessNotice?: string;
   buildUuid?: string | null;
   /** Pre-generated program keypair secret for deploy (declare_id injection). */
   programKeypairSecret?: number[];
@@ -86,8 +92,18 @@ export interface OutputPanelProps {
   serviceFailure?: BuildServiceFailure | null;
   /** The notice's "Try again". */
   onRetryBuild?: () => void;
+  /** What the Output tab says while a run is in flight. Defaults to "Run Code...". */
+  runningLabel?: string;
   /** A compiler error in the Output tab's list was clicked. */
   onSelectMarker?: (marker: EditorMarker) => void;
+  /**
+   * "Explain this error" was clicked. The button shows with a run result only
+   * when this is set: the caller sets it for a failed build whose error the AI
+   * Partner can be told about.
+   */
+  onExplainError?: () => void;
+  /** Shows the button disabled: no AI Partner action can start now. */
+  explainErrorDisabled?: boolean;
   className?: string;
 }
 
@@ -105,6 +121,8 @@ export interface ChallengeRunnerProps {
   onResult: (result: ExecutionResult) => void;
   /** A run was started. */
   onRunStart?: () => void;
+  /** A run ended, on every path: a result, no verdict, or a thrown error. */
+  onRunEnd?: () => void;
   /**
    * The build service gave no verdict for a reason that isn't the learner's
    * code. Called INSTEAD of `onResult`: there is no run result to show, and
@@ -161,7 +179,8 @@ export interface ChallengeInterfaceProps {
   /**
    * Keep the AI Partner pane hidden regardless of scroll reveal (LX-C1/F18):
    * true while a quiz block in this lesson is unanswered, so the retrieval
-   * close cannot be delegated to the tutor.
+   * close cannot be delegated to the tutor. One action stays: "Explain this
+   * error" on a failed build, which shows its answer and no question box.
    */
   aiSuppressed?: boolean;
   /**

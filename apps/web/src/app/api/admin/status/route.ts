@@ -17,7 +17,7 @@ import {
   findAchievementTypePDA,
   getProgramId,
 } from "@/lib/solana/pda";
-import { decodeCourse, type DecodedCourse } from "@/lib/solana/academy-reads";
+import { decodeCourse } from "@/lib/solana/academy-reads";
 import { networkFromRpcUrl } from "@/lib/solana/network";
 import {
   verifyAuthorityMatchesConfig,
@@ -28,9 +28,13 @@ import {
   getMissingCourseFields,
   getMissingAchievementFields,
   diffCourse,
+  pendingDifferences,
   type DiffEntry,
-  type OnChainCourse,
 } from "@/lib/admin/sync-diff";
+import {
+  allowLegacyTrackFor,
+  toOnChainCourse,
+} from "@/lib/admin/on-chain-course";
 import { SYNCED_SHA } from "@/lib/content/meta";
 import { createGitHubClient } from "@/lib/github/github";
 import {
@@ -69,31 +73,6 @@ async function computeRepoContentDrift(): Promise<CourseContentDrift> {
   }
 }
 
-/**
- * Map the normalised `DecodedCourse` (snake_case — `decodeCourse` bypasses
- * Anchor's camelCase IDL conversion) to the diff engine's `OnChainCourse`.
- * Takes `DecodedCourse` directly (no shadow interface, no cast) so that a
- * field dropped from `DecodedCourse` fails `tsc`, not silently reads as
- * `undefined`.
- */
-function toOnChainCourse(courseId: string, raw: DecodedCourse): OnChainCourse {
-  return {
-    courseId,
-    creator: raw.creator.toBase58(),
-    lessonCount: raw.liveLessonCount,
-    difficulty: raw.difficulty,
-    xpPerLesson: raw.xp_per_lesson,
-    trackId: raw.track_id,
-    trackLevel: raw.track_level,
-    prerequisite: raw.prerequisite ? raw.prerequisite.toBase58() : null,
-    creatorRewardXp: raw.creator_reward_xp,
-    totalCompletions: raw.total_completions,
-    totalEnrollments: raw.total_enrollments,
-    isActive: raw.is_active,
-    version: raw.version,
-  };
-}
-
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     await requireAdminAuth(req);
@@ -103,6 +82,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 
   const connection = new Connection(serverEnv.SOLANA_RPC_URL, "confirmed");
+
+  const allowLegacyTrack = allowLegacyTrackFor(serverEnv.SOLANA_RPC_URL);
 
   const [courses, achievements, authorityCheck, contentDrift] =
     await Promise.all([
@@ -184,6 +165,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       // account → defaults (active, no diffs, drift unknown → null).
       let isActive = true;
       let differences: DiffEntry[] = [];
+      let legacyTrackOnly = false;
       let chainDrift: ChainDriftState | null = null;
       // #434: an unrecognized account length THROWS (post-Phase-1) instead of
       // returning garbage. Track that distinctly so it can't fall through to
@@ -204,9 +186,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         const diff = diffCourse(
           course,
           toOnChainCourse(course._id, raw),
-          prerequisitePda
+          prerequisitePda,
+          { allowLegacyTrack }
         );
         differences = diff.differences;
+        legacyTrackOnly = diff.legacyTrackOnly;
         // Per-course chain drift vs the BUNDLE sha (SP2-B: the committed bundle
         // IS the synced content, so contentUpToDate is definitionally true and
         // headSha here is the bundle pin, not GitHub HEAD): content_stale means
@@ -233,7 +217,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         ? ("undecodable" as const)
         : course.deploymentReadFailed
           ? ("db_unavailable" as const)
-          : knownPda !== pdaAddress || differences.length > 0
+          : // Legacy track diffs (on-chain 0, created before tracks) can't
+            // be synced and don't count as drift; they stay in `differences`
+            // so the row still shows them.
+            knownPda !== pdaAddress ||
+              pendingDifferences(differences, legacyTrackOnly).length > 0
             ? "out_of_sync"
             : recordedStatus;
 
@@ -250,6 +238,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         onChainStatus: status,
         coursePda: pdaAddress,
         differences,
+        legacyTrackOnly,
         isActive,
         creatorWallet: course.creatorWallet,
       };
