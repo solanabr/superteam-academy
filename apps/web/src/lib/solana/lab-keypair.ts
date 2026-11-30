@@ -17,6 +17,7 @@ import { Keypair } from "@solana/web3.js";
  */
 
 const STORAGE_PREFIX = "lab-keypair:";
+const FORGOTTEN_PREFIX = "lab-keypair-forgotten:";
 const SEED_BYTES = 32;
 const SECRET_BYTES = 64;
 
@@ -33,13 +34,29 @@ export function labKeypairStorageKey(userId: string): string {
   return `${STORAGE_PREFIX}${userId}`;
 }
 
+/** Set while the user's forgotten key is not replaced yet. */
+export function labKeypairForgottenKey(userId: string): string {
+  return `${FORGOTTEN_PREFIX}${userId}`;
+}
+
 const listeners = new Set<() => void>();
 
 /**
- * Users who chose "forget this key" on this page load. The lab does not make
- * a new key for them until they start a lab action.
+ * Users who chose "forget this key" in this browser. The lab does not make a
+ * new key for them until they ask for one. The mark is kept in storage beside
+ * the key, so a reload or another tab keeps it; this set covers storage that
+ * cannot be written.
  */
 const forgotten = new Set<string>();
+
+function clearForgotten(userId: string): void {
+  forgotten.delete(userId);
+  try {
+    localStorage.removeItem(labKeypairForgottenKey(userId));
+  } catch {
+    // Storage is unavailable, so there is no mark to clear.
+  }
+}
 
 function notify(): void {
   for (const listener of listeners) listener();
@@ -93,7 +110,7 @@ export function readLabKeypair(userId: string): Keypair | null {
 export function createLabKeypair(userId: string): Keypair {
   const existing = readLabKeypair(userId);
   if (existing) {
-    forgotten.delete(userId);
+    clearForgotten(userId);
     return existing;
   }
 
@@ -111,22 +128,42 @@ export function createLabKeypair(userId: string): Keypair {
   // holds now, so both tabs end on one key.
   const stored = readLabKeypair(userId);
   if (!stored) throw new LabKeyStorageError();
-  forgotten.delete(userId);
+  // After the key is stored: a tab that sees the mark gone also sees the key.
+  clearForgotten(userId);
   notify();
   return stored;
 }
 
-/** Deletes this user's lab keypair from this browser. It cannot be recovered. */
-export function forgetLabKeypair(userId: string): void {
+/**
+ * Deletes this user's lab keypair from this browser. It cannot be recovered.
+ * The forget is remembered until the user creates a new key, across reloads.
+ * Returns false, and keeps the key, when the forget mark can't be stored:
+ * without it a reload would find no key and no mark, and make a new key that
+ * the learner did not ask for.
+ */
+export function forgetLabKeypair(userId: string): boolean {
+  // The mark first: a tab that sees the key gone also sees the mark, so it
+  // does not make a new key by itself.
+  try {
+    localStorage.setItem(labKeypairForgottenKey(userId), "1");
+  } catch {
+    return false;
+  }
+  forgotten.add(userId);
   try {
     localStorage.removeItem(labKeypairStorageKey(userId));
   } catch {
-    // Storage is unavailable, so there is no key to delete.
+    // Reported below: the key is still there.
   }
-  forgotten.add(userId);
   notify();
+  return readStoredLabSecret(userId) === null;
 }
 
 export function wasLabKeypairForgotten(userId: string): boolean {
-  return forgotten.has(userId);
+  if (forgotten.has(userId)) return true;
+  try {
+    return localStorage.getItem(labKeypairForgottenKey(userId)) === "1";
+  } catch {
+    return false;
+  }
 }

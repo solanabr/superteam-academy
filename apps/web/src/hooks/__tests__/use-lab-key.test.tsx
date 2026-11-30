@@ -55,8 +55,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  // A forget is remembered for the page load, which here is the whole file.
-  // A create clears it, and `beforeEach` then empties storage.
+  // A forget is remembered in storage and in the module's memory, which here
+  // lasts the whole file. A create clears both, and `beforeEach` then empties
+  // storage.
   for (const id of ["user-1", "user-2"]) createLabKeypair(id);
 });
 
@@ -193,6 +194,58 @@ describe("useLabKey", () => {
     expect(result.current.signer).toBeNull();
     expect(result.current.address).toBeNull();
     expect(localStorage.getItem(labKeypairStorageKey("user-1"))).toBeNull();
+  });
+
+  it("after a forget and a reload, shows no key and makes none until the learner asks", async () => {
+    const first = renderHook(() => useLabKey());
+    await waitFor(() => expect(first.result.current.status).toBe("ready"));
+    const before = first.result.current.address;
+    act(() => first.result.current.forget());
+    first.unmount();
+
+    // A reload: the page's memory is gone, the storage stays.
+    vi.resetModules();
+    const { useLabKey: useReloaded } = await import("../use-lab-key");
+    const { result } = renderHook(() => useReloaded());
+    await waitFor(() => expect(result.current.status).toBe("missing"));
+    expect(result.current.address).toBeNull();
+    expect(localStorage.getItem(labKeypairStorageKey("user-1"))).toBeNull();
+
+    act(() => result.current.create());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(result.current.address).not.toBe(before);
+  });
+
+  it("keeps the key, and says so, when the browser can't store the forget", async () => {
+    const { result } = renderHook(() => useLabKey());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    const before = result.current.address;
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string
+    ) {
+      if (name.startsWith("lab-keypair-forgotten:"))
+        throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, name, value);
+    });
+
+    let forgot = true;
+    act(() => {
+      forgot = result.current.forget();
+    });
+
+    expect(forgot).toBe(false);
+    expect(result.current.status).toBe("ready");
+    expect(result.current.address).toBe(before);
+
+    // A reload shows the same key.
+    vi.resetModules();
+    const { useLabKey: useReloaded } = await import("../use-lab-key");
+    const reloaded = renderHook(() => useReloaded());
+    await waitFor(() => expect(reloaded.result.current.status).toBe("ready"));
+    expect(reloaded.result.current.address).toBe(before);
   });
 
   it("creates a new, different key on the next lab action after a forget", async () => {
