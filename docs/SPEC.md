@@ -152,28 +152,28 @@ accounts deserialize them as `false` / 0.
 Discriminator `[206,6,78,228,163,138,241,106]`. After the discriminator, true
 Borsh in this field order:
 
-| Field               | Type             | Encoded size   | Constraints                                                  |
-| ------------------- | ---------------- | -------------- | ------------------------------------------------------------ |
-| course_id           | String           | 4 + n (n ≤ 32) | non-empty                                                    |
-| creator ▲           | Pubkey           | 32             | XP reward recipient (not an authority); no setter            |
-| content_tx_id ▲     | `[u8;32]`        | 32             | content reference (e.g. Arweave)                             |
-| version ▲           | u16              | 2              | starts at 1; +1 per content update                           |
-| active_lessons ▲    | `[u64;4]`        | 32             | live lesson slots; never all zero                            |
-| difficulty ▲        | u8               | 1              | 1–3                                                          |
-| xp_per_lesson ▲     | u32              | 4              | ≤ 5000, and `xp_per_lesson × live / 2 ≤ 5000`                |
-| track_id ▲          | u16              | 2              | no setter                                                    |
-| track_level ▲       | u8               | 1              | no setter                                                    |
-| prerequisite ▲      | Option\<Pubkey\> | 1 (+32)        | prerequisite Course PDA                                      |
-| creator_reward_xp ▲ | u32              | 4              | per-finalize creator reward, ≤ 5000                          |
-| total_completions ▲ | u32              | 4              | counter                                                      |
-| total_enrollments ▲ | u32              | 4              | counter; never decreases                                     |
-| is_active ▲         | bool             | 1              |                                                              |
-| created_at ▲        | i64              | 8              |                                                              |
-| updated_at ▲        | i64              | 8              |                                                              |
-| collection ▲        | Pubkey           | 32             | mpl-core credential collection; `Pubkey::default()` = unset  |
-| generation ▲        | u32              | 4              | `Config.course_nonce` at creation; enrollments must match it |
-| \_reserved ▲        | `[u8;4]`         | 4              | zero                                                         |
-| bump ▲              | u8               | 1              | canonical                                                    |
+| Field               | Type             | Encoded size   | Constraints                                                          |
+| ------------------- | ---------------- | -------------- | -------------------------------------------------------------------- |
+| course_id           | String           | 4 + n (n ≤ 32) | non-empty                                                            |
+| creator ▲           | Pubkey           | 32             | XP reward recipient (not an authority); no setter                    |
+| content_tx_id ▲     | `[u8;32]`        | 32             | content reference (e.g. Arweave)                                     |
+| version ▲           | u16              | 2              | starts at 1; +1 per content update                                   |
+| active_lessons ▲    | `[u64;4]`        | 32             | live lesson slots; never all zero                                    |
+| difficulty ▲        | u8               | 1              | 1–3                                                                  |
+| xp_per_lesson ▲     | u32              | 4              | ≤ 5000, and `xp_per_lesson × live / 2 ≤ 5000`                        |
+| track_id ▲          | u16              | 2              | no setter                                                            |
+| track_level ▲       | u8               | 1              | no setter                                                            |
+| prerequisite ▲      | Option\<Pubkey\> | 1 (+32)        | prerequisite Course PDA                                              |
+| creator_reward_xp ▲ | u32              | 4              | per-finalize creator reward, ≤ 5000                                  |
+| total_completions ▲ | u32              | 4              | counter                                                              |
+| total_enrollments ▲ | u32              | 4              | counter; never decreases                                             |
+| is_active ▲         | bool             | 1              |                                                                      |
+| created_at ▲        | i64              | 8              |                                                                      |
+| updated_at ▲        | i64              | 8              |                                                                      |
+| collection ▲        | Pubkey           | 32             | mpl-core credential collection; `Pubkey::default()` = unset          |
+| generation ▲        | u32              | 4              | `max(Config.course_nonce, 1)` at creation; enrollments must match it |
+| \_reserved ▲        | `[u8;4]`         | 4              | zero                                                                 |
+| bump ▲              | u8               | 1              | canonical                                                            |
 
 `course_id` and `prerequisite` are write-once (set at init); every other
 field's offset is stable for the account's lifetime. `live` is the popcount
@@ -341,8 +341,10 @@ lesson_count ≥ 1 (6013), difficulty ∈ 1..=3 (6014), and the XP bounds
 (6033): `xp_per_lesson ≤ 5000`, `creator_reward_xp ≤ 5000`,
 `xp_per_lesson × lesson_count / 2 ≤ 5000` — the same amounts
 `complete_lesson` and `finalize_course` mint, so no mint in the course can
-exceed `MAX_XP_PER_MINT`. Takes `generation = config.course_nonce` and
-increments the nonce (checked, 6010). Writes the Course with `version = 1`,
+exceed `MAX_XP_PER_MINT`. Takes `generation = max(config.course_nonce, 1)`
+and sets the nonce to `generation + 1` (checked, 6010). Generation 0 is never
+handed out: it is what courses and enrollments written before the counter
+existed read, and what an upgraded Config's nonce reads. Writes the Course with `version = 1`,
 `active_lessons` = the dense mask of `lesson_count` slots, counters 0,
 `is_active = true`, `created_at = updated_at = now`, `collection =
 collection.unwrap_or_default()`. **Event**: `CourseCreated`.

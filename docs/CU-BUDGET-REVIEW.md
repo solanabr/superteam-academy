@@ -45,7 +45,7 @@ instructions.
 | `initialize`                  | 18,780 |             9.39% |   90.61% |
 | `update_config (pause)`       |    729 |             0.36% |   99.64% |
 | `update_config (resume)`      |    727 |             0.36% |   99.64% |
-| `create_course`               |  4,617 |             2.31% |   97.69% |
+| `create_course`               |  4,620 |             2.31% |   97.69% |
 | `update_course`               |  2,865 |             1.43% |   98.57% |
 | `register_minter`             |  4,323 |             2.16% |   97.84% |
 | `update_minter`               |  2,604 |             1.30% |   98.70% |
@@ -97,6 +97,7 @@ there is no action to take today.
 | 2026-10-21 | `close_course`             | 8,522 → 8,682 CU (+160)     | Parses the course to refuse one with enrollments.                                                                                                                              |
 | 2026-10-21 | `close_enrollment`         | 4,438 → 4,524 CU (+86)      | One more account, and the rent recipient check.                                                                                                                                |
 | 2026-10-21 | `create_course` / `enroll` | +21 / −16 CU                | XP bounds at create. `enroll` moved with codegen; its payer write is one 32-byte copy.                                                                                         |
+| 2026-11-30 | `create_course`            | 4,617 → 4,620 CU (+3)       | Never hands out course generation 0 (`max(course_nonce, 1)`).                                                                                                                  |
 
 Every change is well under 2% of the ceiling — the ruling above is unaffected. Worth recording rather than silently regenerating, because the
 gate exists precisely so that an account-list change cannot pass unnoticed.

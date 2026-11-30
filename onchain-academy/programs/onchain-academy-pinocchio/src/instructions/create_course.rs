@@ -3,7 +3,8 @@
 //! Accounts: course (init, payer = authority) | config (mut, PDA, has_one
 //! authority @ Unauthorized) | authority (signer, mut) | system_program.
 //! `config` is writable so the monotonic `course_nonce` can advance; each
-//! course is stamped with the pre-increment value as its `generation`.
+//! course is stamped with the pre-increment value (at least 1) as its
+//! `generation`.
 //! XP values are bounded at write time (6033, `state::course::check_xp_bounds`)
 //! so no lesson or finalize mint in the course can exceed `MAX_XP_PER_MINT`.
 
@@ -83,9 +84,11 @@ pub fn process(accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
 
     // Claim the next generation and advance the monotonic counter, so a course
     // id recreated after `close_course` never reuses a prior generation.
+    // Generation 0 is never handed out: courses and enrollments written before
+    // the counter existed read 0, as does an upgraded Config's nonce.
     let generation = {
         let mut cfg = config.try_borrow_mut()?;
-        let g = state::config::course_nonce(&cfg);
+        let g = state::config::course_nonce(&cfg).max(1);
         let next = g
             .checked_add(1)
             .ok_or_else(|| academy(AcademyError::Overflow))?;
