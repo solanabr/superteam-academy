@@ -1,15 +1,17 @@
 // A local stand-in for the build server (docs/ARCHITECTURE.md, section 11), so
 // the editor and the tutor can be walked without a build key. It compiles
-// nothing: every build fails, with diagnostics in the real server's shape.
+// nothing: a build fails, with diagnostics in the real server's shape, unless
+// the code asks for a pass.
 //
 //   GET  /health  → 200
-//   POST /build   → 200 { success: false, stderr, diagnostics, uuid, idl }
+//   POST /build   → 200 { success, stderr, diagnostics, uuid, idl }
 //
 // The source picks the case. Put one of these in the code that is sent:
 //   (nothing)          one error and one warning in /src/lib.rs
 //   // walk:verify     one error in the hidden verification file /src/_verify.rs
 //   // walk:both       the lib.rs error and the hidden-file error
 //   // walk:none       a failed build with no diagnostics
+//   // walk:pass       a successful build, so every test row passes
 // Add `// walk:slow` to any of them to hold the answer for SLOW_MS, so the
 // editor's in-flight state can be seen.
 
@@ -47,6 +49,10 @@ function buildAnswer(files, uuid) {
   const lib = files.find(([path]) => path === LIB_PATH)?.[1] ?? "";
   const source = files.map(([, content]) => content).join("\n");
   const wants = (marker) => source.includes(`walk:${marker}`);
+
+  if (wants("pass")) {
+    return { success: true, stderr: "", diagnostics: [], uuid, idl: null };
+  }
 
   const errorSpan = firstCodeSpan(lib);
   const libError = {
