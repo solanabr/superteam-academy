@@ -1039,6 +1039,7 @@
       "forgetConfirmTitle": "Forget this lab key?",
       "forgetConfirmBody": "This deletes the key from this browser. The test SOL in it is lost, and so is upgrade control of the programs it deployed. You cannot undo this.",
       "forgetConfirm": "Forget key",
+      "forgetFailed": "This browser couldn't save the change, so the key was kept. Free some site storage and try again.",
       "cancel": "Cancel",
       "missing": "You removed your lab key. Create a new one to deploy.",
       "create": "Create a new lab key",

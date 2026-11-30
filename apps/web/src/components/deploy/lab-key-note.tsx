@@ -19,6 +19,8 @@ export function LabKeyNote({ className }: { className?: string }) {
   const { status, address, create, forget } = useLabKey();
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The browser could not store the forget, so the key was kept.
+  const [forgetFailed, setForgetFailed] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const bodyId = useId();
@@ -106,7 +108,7 @@ export function LabKeyNote({ className }: { className?: string }) {
               className="text-danger"
               onClick={() => {
                 setConfirming(false);
-                forget();
+                setForgetFailed(!forget());
               }}
             >
               {t("forgetConfirm")}
@@ -118,10 +120,22 @@ export function LabKeyNote({ className }: { className?: string }) {
           <Button size="sm" variant="secondary" onClick={handleCopy}>
             {copied ? t("copied") : t("copy")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setForgetFailed(false);
+              setConfirming(true);
+            }}
+          >
             {t("forget")}
           </Button>
         </div>
+      )}
+      {forgetFailed && (
+        <p role="alert" className="text-danger">
+          {t("forgetFailed")}
+        </p>
       )}
     </div>
   );

@@ -147,6 +147,35 @@ describe("LabKeyNote", () => {
     expect(screen.queryByTestId("lab-key-address")).not.toBeInTheDocument();
   });
 
+  it("says the forget failed and keeps the key when the browser can't store it", async () => {
+    renderNote();
+    const before = await shownAddress();
+    const setItem = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (
+        this: Storage,
+        name: string,
+        value: string
+      ) {
+        if (name.startsWith("lab-keypair-forgotten:"))
+          throw new DOMException("full", "QuotaExceededError");
+        setItem.call(this, name, value);
+      });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Forget this key" }));
+      fireEvent.click(screen.getByRole("button", { name: "Forget key" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        en.deploy.labKey.forgetFailed
+      );
+      expect(await shownAddress()).toBe(before);
+      expect(readLabKeypair("user-1")?.publicKey.toBase58()).toBe(before);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("creates a new key when the learner asks after a forget", async () => {
     renderNote();
     const before = await shownAddress();

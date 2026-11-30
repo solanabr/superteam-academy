@@ -187,6 +187,30 @@ describe("lab keypair store", () => {
     );
   });
 
+  it("keeps the key when the forget mark can't be stored", async () => {
+    const key = createLabKeypair("user-1").publicKey.toBase58();
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      name: string,
+      value: string
+    ) {
+      if (name === labKeypairForgottenKey("user-1"))
+        throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, name, value);
+    });
+
+    expect(forgetLabKeypair("user-1")).toBe(false);
+    expect(readLabKeypair("user-1")?.publicKey.toBase58()).toBe(key);
+    expect(wasLabKeypairForgotten("user-1")).toBe(false);
+
+    // A reload finds the same key, not a new one.
+    vi.resetModules();
+    const reloaded = await import("../lab-keypair");
+    expect(reloaded.readLabKeypair("user-1")?.publicKey.toBase58()).toBe(key);
+    expect(reloaded.wasLabKeypairForgotten("user-1")).toBe(false);
+  });
+
   it("tells subscribers when a key is created or forgotten", () => {
     const listener = vi.fn();
     const unsubscribe = subscribeLabKeypair(listener);

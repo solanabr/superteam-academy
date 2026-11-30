@@ -41,8 +41,11 @@ export interface LabKeyState {
   address: string | null;
   /** Makes the key if the signed-in user has none. A lab action calls it. */
   create: () => void;
-  /** Deletes the key from this browser. It cannot be recovered. */
-  forget: () => void;
+  /**
+   * Deletes the key from this browser. It cannot be recovered. Returns false,
+   * with the key kept, when the browser could not store the change.
+   */
+  forget: () => boolean;
 }
 
 const noSecret = () => null;
@@ -80,9 +83,10 @@ export function useLabKey(): LabKeyState {
     }
   }, [userId]);
 
-  const forget = useCallback(() => {
-    if (userId) forgetLabKeypair(userId);
-  }, [userId]);
+  const forget = useCallback(
+    () => (userId ? forgetLabKeypair(userId) : false),
+    [userId]
+  );
 
   // First use. Not after a forget, even after a reload: the learner asks for
   // the new key ("Create a new lab key").

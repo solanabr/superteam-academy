@@ -1039,6 +1039,7 @@
       "forgetConfirmTitle": "¿Olvidar esta clave del laboratorio?",
       "forgetConfirmBody": "Esto borra la clave de este navegador. El SOL de prueba que contiene se pierde, y también el control de actualización de los programas que desplegó. No se puede deshacer.",
       "forgetConfirm": "Olvidar clave",
+      "forgetFailed": "Este navegador no pudo guardar el cambio, así que la clave se mantuvo. Libera espacio de almacenamiento del sitio y vuelve a intentarlo.",
       "cancel": "Cancelar",
       "missing": "Eliminaste tu clave del laboratorio. Crea una nueva para desplegar.",
       "create": "Crear una nueva clave del laboratorio",
