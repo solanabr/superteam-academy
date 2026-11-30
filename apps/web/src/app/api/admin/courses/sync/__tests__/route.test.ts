@@ -186,6 +186,20 @@ describe("POST /api/admin/courses/sync — #993 no-op regression", () => {
     expect(res.status).toBe(409);
     expect(updateCoursePda).not.toHaveBeenCalled();
   });
+
+  it("says it couldn't read the on-chain course when the read fails, and writes nothing", async () => {
+    fetchCourse.mockRejectedValue(new Error("429 Too Many Requests"));
+
+    const res = await POST(syncRequest());
+    const body = (await res.json()) as { error: string };
+
+    expect(res.status).toBe(400);
+    expect(body.error).toBe(
+      "Couldn't read the on-chain course. Try the sync again; if it keeps failing, check the course on the status screen."
+    );
+    expect(body.error).not.toMatch(/pre-migration|192-byte/);
+    expect(updateCoursePda).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/admin/courses/sync — mainnet course identity guard", () => {

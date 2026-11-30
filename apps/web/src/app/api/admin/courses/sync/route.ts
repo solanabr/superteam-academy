@@ -414,8 +414,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // fetchCourse uses the raw-IDL BorshCoder → snake_case `collection`, returned
   // as a base58 string or raw bytes. Normalize before comparing to default.
-  // A pre-migration 192-byte Course account fails to decode against the current
-  // 224-byte layout — surface that as a clear 400 rather than an opaque 500.
+  // The read fails on an RPC error (a rate limit, a timeout) as well as on an
+  // account that doesn't decode against a known layout, so the message names the
+  // failure, not one cause. The status screen shows an undecodable account.
   let onChainCourse: Awaited<ReturnType<typeof fetchCourse>>;
   try {
     onChainCourse = await fetchCourse(courseId, connection, getProgramId());
@@ -423,7 +424,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       {
         error:
-          "Course on-chain account is stale (pre-migration 192-byte layout). Re-create it via create_course before re-syncing.",
+          "Couldn't read the on-chain course. Try the sync again; if it keeps failing, check the course on the status screen.",
       },
       { status: 400 }
     );
