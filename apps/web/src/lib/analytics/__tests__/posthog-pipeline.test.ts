@@ -143,6 +143,7 @@ describe("PostHog pipeline", () => {
 
     expect(bytes).toContain('"$autocapture"');
     expect(bytes).toContain("Copy address");
+    expect(bytes).toContain("Proof");
     expect(bytes).not.toContain(ADDRESS);
   });
 
