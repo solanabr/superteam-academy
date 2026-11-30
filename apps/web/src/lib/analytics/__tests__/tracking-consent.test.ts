@@ -11,6 +11,7 @@ const mockPostHog = {
   reset: vi.fn(),
   opt_out_capturing: vi.fn(),
   opt_in_capturing: vi.fn(),
+  set_config: vi.fn(),
 };
 const imported = vi.fn();
 
@@ -126,6 +127,9 @@ describe("withdrawing consent", () => {
 
     expect(mockPostHog.opt_out_capturing).toHaveBeenCalledTimes(1);
     expect(mockPostHog.reset).toHaveBeenCalled();
+    expect(mockPostHog.set_config).toHaveBeenCalledWith({
+      disable_persistence: true,
+    });
     expect(
       (window as unknown as Record<string, unknown>)["ga-disable-G-TEST"]
     ).toBe(true);
@@ -149,6 +153,9 @@ describe("withdrawing consent", () => {
 
     expect(mockPostHog.init).toHaveBeenCalledTimes(1);
     expect(mockPostHog.opt_in_capturing).toHaveBeenCalledTimes(1);
+    expect(mockPostHog.set_config).toHaveBeenLastCalledWith({
+      disable_persistence: false,
+    });
     expect(
       (window as unknown as Record<string, unknown>)["ga-disable-G-TEST"]
     ).toBe(false);

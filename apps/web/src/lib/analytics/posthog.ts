@@ -31,6 +31,7 @@ type PostHogInstance = PostHogPersistedState & {
   reset: () => void;
   opt_out_capturing: () => void;
   opt_in_capturing: () => void;
+  set_config: (config: Record<string, unknown>) => void;
 };
 
 type QueuedCall =
@@ -202,6 +203,7 @@ export function resetPostHogUser(): void {
  */
 export async function enablePostHog(): Promise<void> {
   if (posthog) {
+    posthog.set_config({ disable_persistence: false });
     posthog.opt_in_capturing();
     return;
   }
@@ -210,11 +212,15 @@ export async function enablePostHog(): Promise<void> {
 
 /**
  * Turns PostHog off after the visitor declines: no more capture, a fresh
- * identity, and nothing queued. The caller then clears its cookies and storage.
+ * identity, and nothing queued. Persistence goes off too: the live instance
+ * still saves on its own (activity, autocapture, the unload handler), and an
+ * opt-out alone let it write the `ph_` cookie back on the next page load. The
+ * caller then clears the cookies and storage.
  */
 export function disablePostHog(): void {
   preInitQueue.length = 0;
   if (!posthog) return;
   posthog.opt_out_capturing();
   posthog.reset();
+  posthog.set_config({ disable_persistence: true });
 }
