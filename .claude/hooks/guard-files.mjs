@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Guard self-protection. The live guard files are the ones every session in
-// this repo loads: `.claude/settings.json`, `.claude/settings.local.json`,
-// `.claude/hooks/**` and `.mcp.json` in the project folder and the main
-// checkout, the main checkout's `.git/config` and `.git/hooks/**`, and the
-// user's `~/.claude/settings*.json` and `~/.claude.json`. Copies under
-// `.claude/worktrees/` are not live: guard rails change through a PR from a
-// worktree.
+// Guard self-protection. The live guard files are the ones this session loads:
+// `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/**`
+// and `.mcp.json` in the project folder (CLAUDE_PROJECT_DIR, a worktree when
+// the session started in one) and the main checkout, the main checkout's
+// `.git/config` and `.git/hooks/**`, and the user's `~/.claude/settings*.json`
+// and `~/.claude.json`. Other worktrees' copies are not live for this session:
+// guard rails change through a PR from a worktree.
 //
 // Refused: an Edit, Write, MultiEdit or NotebookEdit of a live guard file, and
 // a Bash command that writes, removes, moves or unpacks over one, or over a
@@ -14,6 +14,10 @@
 // the shell builds while the command names a guard path or the main checkout.
 // git itself may write `.git/config` (its config keys are checked in
 // guard-git).
+//
+// Also refused anywhere: writing `disableAllHooks` into a settings file. A
+// project's value beats the user's hooks and loads mid-session, so it would
+// switch off the guards of any session rooted in that checkout.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -32,8 +36,12 @@ export const CODE_REASON =
   "Blocked: this runs code that names a guard-rail path, and the guard can't read what the code does. Edit a worktree copy instead.";
 export const EXTRACT_REASON =
   "Blocked: this unpacks an archive over live guard-rail files. Unpack it in a worktree or another folder.";
+export const HOOKS_OFF_REASON =
+  "Blocked: this writes disableAllHooks, which switches off every guard for a session that loads that settings file. A person changes hook settings, through a PR.";
 
 const deny = (reason) => ({ allow: false, reason });
+const HOOKS_OFF = /disableAllHooks/i;
+const SETTINGS_FILE = /(^|\/)settings(\.local)?\.json$/i;
 
 // macOS and Windows match file names without case.
 const fold = process.platform === "linux" ? (p) => p : (p) => p.toLowerCase();
@@ -247,6 +255,18 @@ export function decideBash(command, ctxIn) {
   const ctx = ctxIn ?? context();
   const raw = normalize(command);
   const flat = flatten(raw);
+  // Naming disableAllHooks is allowed only in plain reads (grep, a commit
+  // message): a redirect or any other program may write it into settings.
+  if (HOOKS_OFF.test(flat)) {
+    const readsOnly = commands(raw).every(
+      ({ argv, redirects }) =>
+        READ_ONLY.has(toolName(argv[0] ?? "")) &&
+        (redirects ?? []).every((r) =>
+          /^(&\d*-?|\/dev\/(null|stdout|stderr))$/.test(r.value)
+        )
+    );
+    if (!readsOnly) return deny(HOOKS_OFF_REASON);
+  }
   const builtMayBeGuard =
     GUARD_WORD.test(flat) ||
     namesMainCheckout(flat, ctx) ||
@@ -331,5 +351,16 @@ export function decideFileTool(tool, input, ctxIn) {
   if (typeof target !== "string" || target === "")
     return deny(UNREADABLE_REASON);
   const abs = real(path.resolve(ctx.cwd, expandHome(target, ctx)));
-  return isLiveGuardFile(abs, ctx) ? deny(LIVE_REASON) : null;
+  if (isLiveGuardFile(abs, ctx)) return deny(LIVE_REASON);
+  // Any checkout's settings file: a session rooted there loads it at once.
+  const texts =
+    tool === "MultiEdit"
+      ? (input?.edits ?? []).map((e) => e?.new_string)
+      : [input?.new_string, input?.content];
+  if (
+    SETTINGS_FILE.test(abs.split(path.sep).join("/")) &&
+    texts.some((t) => typeof t === "string" && HOOKS_OFF.test(t))
+  )
+    return deny(HOOKS_OFF_REASON);
+  return null;
 }

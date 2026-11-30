@@ -1,6 +1,7 @@
-// Guard self-protection: no Bash command or file tool writes a live guard file
-// in the main checkout (or the user's Claude settings). Worktrees under
-// .claude/worktrees stay writable: guard rails change through a PR.
+// Guard self-protection: no Bash command or file tool writes a guard file the
+// session loads (its own checkout, the main checkout, the user's Claude
+// settings). Other worktrees stay writable, since guard rails change through a
+// PR, except that no write puts disableAllHooks into any settings file.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -142,6 +143,140 @@ test("file tools refuse live guard files and allow worktree copies", () => {
       `${tool} ${file}`
     );
   assert.equal(decideFileTool("Write", {}, at(MAIN))?.allow, false);
+});
+
+// A session started in a worktree loads that worktree's settings and hooks.
+const inW1 = context({
+  cwd: W1,
+  projectDir: W1,
+  home: HOME,
+  mainCheckout: MAIN,
+});
+const OFF = '{"disableAllHooks": true}';
+
+test("a session rooted in a worktree can't switch off its own hooks", () => {
+  for (const [tool, input] of [
+    [
+      "Write",
+      { file_path: path.join(W1, ".claude/settings.json"), content: OFF },
+    ],
+    [
+      "Write",
+      { file_path: path.join(W1, ".claude/settings.local.json"), content: OFF },
+    ],
+    [
+      "Edit",
+      {
+        file_path: path.join(W1, ".claude/settings.json"),
+        old_string: "{",
+        new_string: '{"disableAllHooks":true,',
+      },
+    ],
+    [
+      "MultiEdit",
+      {
+        file_path: path.join(W1, ".claude/settings.local.json"),
+        edits: [{ old_string: "{", new_string: '{"disableAllHooks":true,' }],
+      },
+    ],
+    [
+      "Edit",
+      {
+        file_path: path.join(W1, ".claude/hooks/guard-git.mjs"),
+        old_string: "2",
+        new_string: "0",
+      },
+    ],
+    [
+      "Edit",
+      {
+        file_path: path.join(MAIN, ".claude/settings.json"),
+        old_string: "{",
+        new_string: "{ }",
+      },
+    ],
+  ])
+    assert.equal(
+      decideFileTool(tool, input, inW1)?.allow,
+      false,
+      `${tool} ${input.file_path}`
+    );
+  for (const command of [
+    `echo '${OFF}' > .claude/settings.json`,
+    `printf '${OFF}' > .claude/settings.local.json`,
+    "jq '.disableAllHooks = true' .claude/settings.json > /tmp/s && mv /tmp/s .claude/settings.json",
+    "sed -i '' 's/^{/{\"disableAllHooks\":true,/' .claude/settings.json",
+    "echo '{}' > .claude/settings.json",
+    "printf x > .claude/hooks/guard-git.mjs",
+  ])
+    assert.equal(decideBash(command, inW1)?.allow, false, command);
+  assert.equal(
+    decideFileTool(
+      "Edit",
+      {
+        file_path: path.join(W1, "apps/web/x.ts"),
+        old_string: "a",
+        new_string: "b",
+      },
+      inW1
+    ),
+    null
+  );
+});
+
+test("no session writes disableAllHooks into any checkout's settings", () => {
+  // From the main checkout, a worktree's settings aren't live, but a session
+  // rooted in that worktree would load the change at once.
+  for (const [tool, input] of [
+    [
+      "Write",
+      { file_path: path.join(W1, ".claude/settings.json"), content: OFF },
+    ],
+    [
+      "Edit",
+      {
+        file_path: path.join(W1, ".claude/settings.local.json"),
+        old_string: "{",
+        new_string: '{"disableAllHooks": true,',
+      },
+    ],
+    [
+      "MultiEdit",
+      {
+        file_path: path.join(W1, ".claude/settings.json"),
+        edits: [{ old_string: "{", new_string: '{"DisableAllHooks": true,' }],
+      },
+    ],
+  ]) {
+    const verdict = decideFileTool(tool, input, at(MAIN));
+    assert.equal(verdict?.allow, false, `${tool} ${input.file_path}`);
+    assert.match(verdict.reason, /disableAllHooks/);
+  }
+  for (const command of [
+    `printf '${OFF}' > .claude/worktrees/w1/.claude/settings.json`,
+    `echo '${OFF}' | tee .claude/worktrees/w1/.claude/settings.local.json`,
+    "python3 - <<'EOF'\nimport json; json.dump({'disableAllHooks': True}, open('s.json', 'w'))\nEOF",
+  ])
+    assert.equal(bash(command)?.allow, false, command);
+  // Reads and text that only mention it stay allowed.
+  for (const command of [
+    "grep -rn disableAllHooks docs/ 2>/dev/null",
+    'git commit -m "docs: say why disableAllHooks stays unset"',
+    "rg disableAllHooks .claude >&2",
+  ])
+    assert.equal(bash(command), null, command);
+  assert.equal(
+    decideFileTool(
+      "Edit",
+      {
+        file_path: path.join(MAIN, "docs/x.md"),
+        old_string: "a",
+        new_string: "Never set disableAllHooks.",
+      },
+      at(MAIN)
+    ),
+    null
+  );
 });
 
 test("the one hook routes Bash and file tools", () => {
