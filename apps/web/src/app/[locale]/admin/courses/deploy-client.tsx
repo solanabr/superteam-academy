@@ -20,31 +20,32 @@ export function DeployClient() {
   const t = useTranslations("admin");
   const { status, loading, error, refetch } = useAdminStatus();
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <div className="text-sm text-text-3">{t("states.loading")}</div>
-      </div>
-    );
-  }
+  // A failed status fetch is transient/recoverable — neutral `streak`, not the
+  // blocking `danger` red.
+  const errorBanner = error ? (
+    <div
+      role="alert"
+      className="mb-3 rounded-md border border-streak bg-streak-light p-4 text-sm text-streak"
+    >
+      {t(error === "network" ? "states.networkError" : "states.fetchError")}
+      <button onClick={refetch} className="ml-3 underline hover:no-underline">
+        {t("states.retry")}
+      </button>
+    </div>
+  ) : null;
 
-  if (error) {
-    // A failed status fetch is transient/recoverable — neutral `streak`, not the
-    // blocking `danger` red.
-    return (
-      <div
-        role="alert"
-        className="rounded-md border border-streak bg-streak-light p-4 text-sm text-streak"
-      >
-        {t(error === "network" ? "states.networkError" : "states.fetchError")}
-        <button onClick={refetch} className="ml-3 underline hover:no-underline">
-          {t("states.retry")}
-        </button>
-      </div>
-    );
+  // Only the first load replaces the table. A refresh (after a sync, or the
+  // Refresh button) keeps it mounted, so what the sync said stays on screen.
+  if (!status) {
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center py-20">
+          <div className="text-sm text-text-3">{t("states.loading")}</div>
+        </div>
+      );
+    }
+    return errorBanner;
   }
-
-  if (!status) return null;
 
   const { courses } = status;
 
@@ -54,13 +55,22 @@ export function DeployClient() {
         <h3 className="font-display text-lg font-bold text-text">
           {t("deployScreen.coursesHeading")}
         </h3>
-        <button
-          onClick={refetch}
-          className="rounded-md border border-border bg-card px-3 py-1 text-xs text-text-2 shadow-push-sm transition-all hover:bg-subtle active:translate-y-[2px] active:shadow-push-active"
-        >
-          {t("states.refresh")}
-        </button>
+        <div className="flex items-center gap-3">
+          {loading && (
+            <span role="status" className="text-xs text-text-3">
+              {t("states.loading")}
+            </span>
+          )}
+          <button
+            onClick={refetch}
+            disabled={loading}
+            className="rounded-md border border-border bg-card px-3 py-1 text-xs text-text-2 shadow-push-sm transition-all hover:bg-subtle active:translate-y-[2px] active:shadow-push-active disabled:opacity-50"
+          >
+            {t("states.refresh")}
+          </button>
+        </div>
       </div>
+      {errorBanner}
       <AdminCard>
         {courses.length === 0 ? (
           <p className="text-sm text-text-3">{t("deployScreen.noCourses")}</p>

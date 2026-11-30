@@ -1441,6 +1441,10 @@
         "syncFor": "Falló la sincronización de {title}",
         "commitContent": "Falló el commit de contenido"
       },
+      "notices": {
+        "alreadySynced": "{title} ya está sincronizado. Nada cambió on-chain.",
+        "warning": "{title}: {message}"
+      },
       "contentDrift": {
         "drifted": "Contenido desactualizado",
         "blocked": "Contenido bloqueado",
@@ -1473,6 +1477,8 @@
       },
       "recreate": {
         "summaryPill": "Discrepancia inmutable — {count, plural, one {# campo} other {# campos}}",
+        "lessonCountViaCommit": "Lecciones {from} → {to}: las lecciones eliminadas llegan on-chain con \"Commit content hash\" en esta fila. Recrear el curso mantiene el número de lecciones, así que no lo resuelve.",
+        "lessonCountAfterRecreate": "Lecciones {from} → {to}: \"Commit content hash\" se rechaza mientras {fields} también difieren. Recrea el curso para esos campos primero; luego las lecciones eliminadas llegan on-chain con \"Commit content hash\".",
         "cardHeading": "Discrepancia inmutable — se requiere recrear",
         "cardIntro": "Estos campos se fijan una sola vez al desplegar y update_course no puede cambiarlos. La única solución es cerrar y recrear el curso on-chain.",
         "creatorEmphasis": "Discrepancia de creador: Course.creator es el destinatario inmutable de la recompensa de XP. Hasta que se recree el curso, cada recompensa de creador se paga a la wallet equivocada.",

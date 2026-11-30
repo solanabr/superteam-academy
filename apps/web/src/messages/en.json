@@ -1441,6 +1441,10 @@
         "syncFor": "Sync failed for {title}",
         "commitContent": "Content commit failed"
       },
+      "notices": {
+        "alreadySynced": "{title} is already synced. Nothing changed on-chain.",
+        "warning": "{title}: {message}"
+      },
       "contentDrift": {
         "drifted": "Content drift",
         "blocked": "Content blocked",
@@ -1473,6 +1477,8 @@
       },
       "recreate": {
         "summaryPill": "Immutable mismatch — {count, plural, one {# field} other {# fields}}",
+        "lessonCountViaCommit": "Lessons {from} → {to}: removed lessons reach the chain through \"Commit content hash\" on this row. A recreate keeps the lesson count, so it does not fix this.",
+        "lessonCountAfterRecreate": "Lessons {from} → {to}: \"Commit content hash\" is refused while {fields} also differ. Recreate the course for those fields first; the removed lessons then reach the chain through \"Commit content hash\".",
         "cardHeading": "Immutable mismatch — recreate required",
         "cardIntro": "These fields are set once at deploy and update_course cannot change them. The only fix is to close and recreate the on-chain course.",
         "creatorEmphasis": "Creator mismatch: Course.creator is the immutable XP-reward recipient. Until the course is recreated, every creator reward pays the wrong wallet.",
