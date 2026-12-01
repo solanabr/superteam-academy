@@ -23,6 +23,7 @@ import {
 import { logEvent } from "@/lib/logging";
 import { slotState } from "@/lib/platform-spend/slot";
 import { emitServerEvent } from "@/lib/platform-spend/events";
+import { XP_TOKEN_ACCOUNT_RENT_LAMPORTS } from "@/lib/platform-spend/spend-cost";
 import type { FeePayer } from "./sponsor";
 import { sendPlatformTransaction } from "./platform-tx";
 import { COMPUTE_UNIT_LIMITS } from "./compute-budget";
@@ -105,6 +106,7 @@ export async function ensureXpTokenAccount(
     await sendPlatformTransaction(connection, tx, {
       feePayer,
       computeUnits: COMPUTE_UNIT_LIMITS.xpAccountFund,
+      rentLamports: XP_TOKEN_ACCOUNT_RENT_LAMPORTS,
       context: {
         action: "xp_account_fund",
         wallet: key.wallet,

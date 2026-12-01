@@ -79,6 +79,7 @@ vi.mock("@/lib/platform-spend/events", () => ({
 vi.mock("@/lib/logging", () => ({ logError: vi.fn() }));
 
 import { SponsorUnavailableError } from "@/lib/solana/sponsor";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 import { CourseNotOnChainError } from "@/lib/solana/sponsor-enroll";
 import { LedgerUnavailableError } from "@/lib/platform-spend/ledger";
 import { POST } from "../route";
@@ -276,6 +277,42 @@ describe("POST /api/enroll/sponsor", () => {
     h.isPlatformFrozen.mockResolvedValue(true);
     const res = await POST(post({ courseId: "course-x" }));
     expect(res.status).toBe(503);
+    expect(h.buildSponsored).not.toHaveBeenCalled();
+  });
+
+  it("refuses like a freeze when the daily cap or the floor refuses", async () => {
+    for (const reason of ["cap", "floor", "unavailable"] as const) {
+      h.buildSponsored.mockRejectedValueOnce(
+        new PlatformSpendRefusedError("enroll_sponsor", reason)
+      );
+      const res = await POST(post({ courseId: "course-x" }));
+      // The same response as a freeze, so the client self-pays.
+      expect(res.status).toBe(503);
+      await expect(res.json()).resolves.toEqual({ error: "frozen" });
+    }
+  });
+
+  it("passes failClosed to both limiters", async () => {
+    await POST(post({ courseId: "course-x" }));
+    const calls = h.isRateLimited.mock.calls as Array<
+      [string, string, { failClosed?: boolean }]
+    >;
+    expect(calls.map(([ns]) => ns)).toEqual([
+      "enroll:sponsor",
+      "enroll:sponsor:ip",
+    ]);
+    for (const [, , opts] of calls) expect(opts.failClosed).toBe(true);
+  });
+
+  it("refuses without sponsoring when the limiter store errors", async () => {
+    // isRateLimited's own contract on a store error: deny only when the
+    // caller set failClosed (lib/__tests__/rate-limit.test.ts).
+    h.isRateLimited.mockImplementation(
+      async (_ns: string, _key: string, opts: { failClosed?: boolean }) =>
+        opts.failClosed === true
+    );
+    const res = await POST(post({ courseId: "course-x" }));
+    expect(res.status).toBe(429);
     expect(h.buildSponsored).not.toHaveBeenCalled();
   });
 });

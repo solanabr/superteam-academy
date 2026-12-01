@@ -11,7 +11,14 @@ const h = vi.hoisted(() => ({
     BUILD_SERVER_API_KEY: "test-key" as string | undefined,
   },
   getUser: vi.fn<() => Promise<unknown>>(),
-  isRateLimited: vi.fn<() => Promise<boolean>>(),
+  isRateLimited:
+    vi.fn<
+      (
+        ns: string,
+        key: string,
+        opts: { failClosed?: boolean }
+      ) => Promise<boolean>
+    >(),
   logEvent:
     vi.fn<
       (params: { event: string; context?: Record<string, unknown> }) => void
@@ -240,6 +247,20 @@ describe("POST /api/build-program", () => {
 
   it("rate limited → 429 busy", async () => {
     h.isRateLimited.mockResolvedValue(true);
+
+    const { status, body } = await call();
+
+    expect(status).toBe(429);
+    expect(body.kind).toBe("busy");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a limiter store error → 429 busy, with no build sent", async () => {
+    // isRateLimited's own contract on a store error: deny only when the
+    // caller set failClosed (lib/__tests__/rate-limit.test.ts).
+    h.isRateLimited.mockImplementation(
+      async (_ns, _key, opts) => opts.failClosed === true
+    );
 
     const { status, body } = await call();
 

@@ -142,6 +142,7 @@ export async function POST(
       await isRateLimited("build-program", user.id, {
         maxTokens: MAX_TOKENS,
         refillIntervalMs: REFILL_INTERVAL_MS,
+        failClosed: true,
       })
     ) {
       return fail(

@@ -236,6 +236,11 @@ export const DELETION_POLICY: Record<string, TablePolicy> = {
       status: "keep",
     },
   },
+  platform_spend_budget: {
+    decision: "no_user_data",
+    why: "Daily lamport totals per spend kind, with no account, wallet or IP.",
+    columns: { spend_kind: "keep" },
+  },
   challenge_assists: {
     decision: "scrub",
     why: "Conversation text goes; the usage counters stay for spend accounting.",

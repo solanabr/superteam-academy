@@ -69,6 +69,26 @@ const solAmountOpt = z.preprocess(
   z.coerce.number().gt(0).optional()
 );
 
+// A non-negative SOL amount with a default, read like usdNum.
+const solNum = (fallback: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === undefined ? fallback : v),
+    z.coerce.number().min(0)
+  );
+
+// A daily SOL cap with a default. Rejects 0 for the same reason as usdNumHard:
+// a 0 cap refuses every action of its kind.
+const solCap = (fallback: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === undefined ? fallback : v),
+    z.coerce
+      .number()
+      .gt(
+        0,
+        "A platform spend cap must be greater than 0 (a 0 cap refuses every action)"
+      )
+  );
+
 // A HARD-cap dollar amount. Identical to usdNum but rejects 0: a hard cap of $0
 // denies every request (self-DoS). Fail-closed makes that "safe" but silent —
 // so reject it loudly at boot instead of letting a fat-fingered `=0` take the
@@ -160,6 +180,22 @@ const serverEnvSchema = z.object({
   // every transaction the app sends or builds (lib/solana/priority-fee.ts).
   // Unset uses the code default; 0 stops paying priority fees.
   PRIORITY_FEE_MAX_MICROLAMPORTS: nonNegativeIntOpt,
+  // Daily caps in SOL on platform-paid on-chain actions, one per spend kind and
+  // America/Sao_Paulo day, enforced by platform_spend_budget
+  // (lib/platform-spend/budget.ts). Before it signs, each action books its fee
+  // plus an upper bound on the rent platform keys pay. An action over its cap
+  // is refused the way the platform freeze refuses it.
+  PLATFORM_SPEND_ENROLL_SPONSOR_DAILY_SOL: solCap(1),
+  PLATFORM_SPEND_XP_ACCOUNT_FUND_DAILY_SOL: solCap(1),
+  PLATFORM_SPEND_COMPLETE_LESSON_DAILY_SOL: solCap(0.5),
+  PLATFORM_SPEND_FINALIZE_DAILY_SOL: solCap(0.5),
+  PLATFORM_SPEND_CREDENTIAL_DAILY_SOL: solCap(1),
+  PLATFORM_SPEND_ACHIEVEMENT_DAILY_SOL: solCap(2),
+  PLATFORM_SPEND_XP_MINT_DAILY_SOL: solCap(0.25),
+  PLATFORM_SPEND_METADATA_UPLOAD_DAILY_SOL: solCap(0.05),
+  // A platform-paid action is refused while a wallet that pays for it holds
+  // less than this many SOL. 0 turns the floor off.
+  PLATFORM_SPEND_FLOOR_SOL: solNum(0.05),
   // Anchor build-server proxy.
   BUILD_SERVER_URL: optUrl,
   BUILD_SERVER_API_KEY: optStr,
@@ -247,6 +283,23 @@ const parsed = serverEnvSchema.safeParse({
   SPONSOR_SECRET: process.env.SPONSOR_SECRET,
   SPONSOR_LOW_BALANCE_SOL: process.env.SPONSOR_LOW_BALANCE_SOL,
   PRIORITY_FEE_MAX_MICROLAMPORTS: process.env.PRIORITY_FEE_MAX_MICROLAMPORTS,
+  PLATFORM_SPEND_ENROLL_SPONSOR_DAILY_SOL:
+    process.env.PLATFORM_SPEND_ENROLL_SPONSOR_DAILY_SOL,
+  PLATFORM_SPEND_XP_ACCOUNT_FUND_DAILY_SOL:
+    process.env.PLATFORM_SPEND_XP_ACCOUNT_FUND_DAILY_SOL,
+  PLATFORM_SPEND_COMPLETE_LESSON_DAILY_SOL:
+    process.env.PLATFORM_SPEND_COMPLETE_LESSON_DAILY_SOL,
+  PLATFORM_SPEND_FINALIZE_DAILY_SOL:
+    process.env.PLATFORM_SPEND_FINALIZE_DAILY_SOL,
+  PLATFORM_SPEND_CREDENTIAL_DAILY_SOL:
+    process.env.PLATFORM_SPEND_CREDENTIAL_DAILY_SOL,
+  PLATFORM_SPEND_ACHIEVEMENT_DAILY_SOL:
+    process.env.PLATFORM_SPEND_ACHIEVEMENT_DAILY_SOL,
+  PLATFORM_SPEND_XP_MINT_DAILY_SOL:
+    process.env.PLATFORM_SPEND_XP_MINT_DAILY_SOL,
+  PLATFORM_SPEND_METADATA_UPLOAD_DAILY_SOL:
+    process.env.PLATFORM_SPEND_METADATA_UPLOAD_DAILY_SOL,
+  PLATFORM_SPEND_FLOOR_SOL: process.env.PLATFORM_SPEND_FLOOR_SOL,
   BUILD_SERVER_URL: process.env.BUILD_SERVER_URL,
   BUILD_SERVER_API_KEY: process.env.BUILD_SERVER_API_KEY,
   MODERATION_WEBHOOK_URL: process.env.MODERATION_WEBHOOK_URL,

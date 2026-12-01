@@ -4,6 +4,8 @@ import { PublicKey } from "@solana/web3.js";
 import { getCourseById } from "@/lib/content/queries";
 import { isCourseInMaintenance } from "@/lib/content/deployments";
 import { isPlatformFrozen } from "@/lib/platform/freeze";
+import { releasePlatformSpend } from "@/lib/platform-spend/budget";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 import { checkCapstoneCredentialGate } from "@/lib/credentials/capstone-gate";
 import { logEvent } from "@/lib/logging";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -92,7 +94,8 @@ export async function withRetry<T>(
       if (
         i === attempts - 1 ||
         err instanceof XpAccountClosedError ||
-        err instanceof XpAccountFundingInFlightError
+        err instanceof XpAccountFundingInFlightError ||
+        err instanceof PlatformSpendRefusedError
       ) {
         throw err;
       }
@@ -787,6 +790,7 @@ async function drainRowsForUser(
           if (!claimed || claimed.length === 0) {
             // Another drain claimed it between our read and our update. It owns
             // the send; resolving here is correct and sends nothing.
+            await releasePlatformSpend(signedTx.hold);
             break;
           }
 
@@ -898,6 +902,13 @@ async function drainRowsForUser(
           row,
           "xp-account-funding-in-flight"
         );
+        continue;
+      }
+      // A daily spend cap or the balance floor refused the send before it
+      // signed. Deferred like the platform freeze: no retry is used, and a
+      // drain on a later day or after a top-up sends it.
+      if (err instanceof PlatformSpendRefusedError) {
+        await deferForPlatformSpend(adminClient, row);
         continue;
       }
 
@@ -1273,6 +1284,24 @@ async function deferForMissingWallet(
 // reason documented above — a transient DB error writing the marker must not
 // fall through to the caller and be mistaken for an on-chain failure that bumps
 // retry_count. The caller skips the on-chain action for this sweep regardless.
+async function deferForPlatformSpend(
+  adminClient: AdminClient,
+  row: PendingActionRow
+): Promise<void> {
+  try {
+    const { error } = await adminClient
+      .from("pending_onchain_actions")
+      .update({ last_error: "platform-spend-refused" })
+      .eq("id", row.id);
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[onchain-queue] failed to write platform-spend-refused marker for row ${row.id}: ${message}`
+    );
+  }
+}
+
 async function deferForPlatformFreeze(
   adminClient: AdminClient,
   row: PendingActionRow

@@ -30,6 +30,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 vi.mock("next/server", () => ({ after: (task: () => unknown) => task() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.db }));
 vi.mock("@/lib/logging", () => ({ logEvent: h.logEvent }));

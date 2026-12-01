@@ -27,6 +27,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 
 vi.mock("@/lib/platform-spend/ledger", () => ({
   recordPlatformTx: h.recordPlatformTx,
@@ -67,6 +71,11 @@ const TX = {
   payer: "SponsorPubkey111",
   payerRole: "sponsor" as const,
   recipient: "LearnerPubkey111",
+  hold: {
+    kind: "xp_mint" as const,
+    spendDay: "2026-12-01",
+    lamports: 10_800,
+  },
 };
 
 beforeEach(() => {
@@ -132,6 +141,10 @@ describe("sendSignedTransaction", () => {
     await expect(sendSignedTransaction(TX)).rejects.toBeInstanceOf(
       TransactionNotBroadcastError
     );
+    // Nothing reached the cluster, so the daily cap hold goes back.
+    const { releasePlatformSpend } =
+      await import("@/lib/platform-spend/budget");
+    expect(releasePlatformSpend).toHaveBeenCalledWith(TX.hold);
   });
 
   it("does NOT flag a transport failure — the node may already have forwarded it", async () => {

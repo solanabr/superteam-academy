@@ -102,6 +102,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 
 vi.mock("@solana/web3.js", () => ({
   PublicKey: class {
@@ -313,6 +317,8 @@ import {
   XpAccountFundingInFlightError,
 } from "../xp-account-errors";
 import { MAX_RETRIES } from "@/lib/gamification/xp-queue-settlement";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
+import { releasePlatformSpend } from "@/lib/platform-spend/budget";
 
 const USER_ID = "user-1";
 
@@ -1036,6 +1042,25 @@ describe("retryPendingOnchainActions — quest XP on-chain leg", () => {
     expect(patchFor("r-mint")?.retry_count).toBeUndefined();
   });
 
+  it("returns the daily cap hold of the mint it signed but never sent", async () => {
+    h.rows = [{ ...mintRow }];
+    h.claimResult = [];
+    const hold = { kind: "xp_mint", spendDay: "2026-12-01", lamports: 10_800 };
+    h.buildSignedRewardXpTx.mockResolvedValue({
+      signature: "MINT_SIG",
+      rawTransaction: Buffer.from("signed-bytes"),
+      blockhash: "BLOCKHASH",
+      lastValidBlockHeight: 1000,
+      hold,
+    });
+    vi.mocked(releasePlatformSpend).mockClear();
+
+    await retryPendingOnchainActions(USER_ID);
+
+    expect(h.sendSignedTransaction).not.toHaveBeenCalled();
+    expect(releasePlatformSpend).toHaveBeenCalledWith(hold);
+  });
+
   it("mints the CREDITED amount, not the requested one, when the daily cap clamped the award", async () => {
     h.rows = [
       { ...questRow, payload: { xpAmount: 25, memo: "daily_quest:q" } },
@@ -1540,5 +1565,58 @@ describe("retryPendingOnchainActions — closed XP token account", () => {
 
     expect(h.awardAchievement).toHaveBeenCalledTimes(3);
     expect(patchFor("r-ach-flaky")?.retry_count).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A daily spend cap or the balance floor refused the send before it signed.
+// Deferred like the platform freeze: one attempt, no in-loop retry, no retry
+// budget spent, the row left unresolved with a marker for a later drain.
+// ---------------------------------------------------------------------------
+describe("retryPendingOnchainActions — platform spend refused", () => {
+  const refused = (kind: "achievement" | "xp_mint") =>
+    new PlatformSpendRefusedError(kind, "cap");
+
+  it("defers an achievement row without retrying it", async () => {
+    h.rows = [
+      {
+        id: "r-ach-refused",
+        action_type: "achievement",
+        reference_id: "first-steps",
+        retry_count: 1,
+        payload: {},
+      },
+    ];
+    h.awardAchievement.mockRejectedValue(refused("achievement"));
+
+    await retryPendingOnchainActions(USER_ID);
+
+    expect(h.awardAchievement).toHaveBeenCalledTimes(1);
+    const patch = patchFor("r-ach-refused");
+    expect(patch?.resolved_at).toBeUndefined();
+    expect(patch?.retry_count).toBeUndefined();
+    expect(patch?.last_error).toBe("platform-spend-refused");
+  });
+
+  it("defers a quest_xp_mint row before claiming or sending anything", async () => {
+    h.rows = [
+      {
+        id: "r-mint-refused",
+        action_type: "quest_xp_mint",
+        reference_id: "quest-daily-1:2026-12-01",
+        retry_count: 0,
+        payload: { xpAmount: 25, memo: "daily_quest:quest-daily-1" },
+      },
+    ];
+    h.buildSignedRewardXpTx.mockRejectedValue(refused("xp_mint"));
+
+    await retryPendingOnchainActions(USER_ID);
+
+    expect(h.ledgerUpdates).toHaveLength(0);
+    expect(h.sendSignedTransaction).not.toHaveBeenCalled();
+    const patch = patchFor("r-mint-refused");
+    expect(patch?.resolved_at).toBeUndefined();
+    expect(patch?.retry_count).toBeUndefined();
+    expect(patch?.last_error).toBe("platform-spend-refused");
   });
 });

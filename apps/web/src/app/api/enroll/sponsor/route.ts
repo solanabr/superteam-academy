@@ -11,6 +11,7 @@ import {
   CourseNotOnChainError,
 } from "@/lib/solana/sponsor-enroll";
 import { LedgerUnavailableError } from "@/lib/platform-spend/ledger";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 import { SponsorUnavailableError, spendCluster } from "@/lib/solana/sponsor";
 import {
   emitServerEvent,
@@ -111,10 +112,12 @@ export async function POST(request: NextRequest) {
     // unless the enrollment is later closed. A learner can only enrol once per
     // course, so the honest ceiling is low; this bounds the dishonest one, where
     // a caller loops the route to burn blockhash lookups and sponsored rent.
+    // Both limiters fail closed: the client self-pays when this route refuses.
     if (
       await isRateLimited("enroll:sponsor", user.id, {
         maxTokens: 30,
         refillIntervalMs: 3_600_000,
+        failClosed: true,
       })
     ) {
       return NextResponse.json(
@@ -127,6 +130,7 @@ export async function POST(request: NextRequest) {
       await isRateLimited("enroll:sponsor:ip", getClientIp(request.headers), {
         maxTokens: 300,
         refillIntervalMs: 3_600_000,
+        failClosed: true,
       })
     ) {
       return NextResponse.json(
@@ -201,6 +205,11 @@ export async function POST(request: NextRequest) {
       learner: learner.toBase58(),
     });
   } catch (err: unknown) {
+    // Over the daily sponsorship cap, or the sponsor is under its balance
+    // floor: refused like a freeze, and the client self-pays.
+    if (err instanceof PlatformSpendRefusedError) {
+      return platformFrozenResponse();
+    }
     if (isSponsorshipUnavailable(err)) {
       // Fail closed: nobody pays rather than the wrong key paying, or paying
       // without the once-per check. The client falls back to self-pay.

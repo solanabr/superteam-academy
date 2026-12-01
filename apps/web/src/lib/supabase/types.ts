@@ -705,6 +705,30 @@ export type Database = {
         };
         Relationships: [];
       };
+      platform_spend_budget: {
+        Row: {
+          spend_kind: string;
+          spend_day: string;
+          lamports: number;
+          request_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          spend_kind: string;
+          spend_day: string;
+          lamports?: number;
+          request_count?: number;
+          updated_at?: string;
+        };
+        Update: {
+          spend_kind?: string;
+          spend_day?: string;
+          lamports?: number;
+          request_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: {
           avatar_url: string | null;
@@ -1883,6 +1907,25 @@ export type Database = {
           p_reserved_micro_usd: number;
           p_actual_micro_usd: number;
           p_billed: boolean;
+        };
+        Returns: undefined;
+      };
+      reserve_platform_spend: {
+        Args: {
+          p_kind: string;
+          p_lamports: number;
+          p_cap_lamports: number;
+        };
+        Returns: {
+          allowed: boolean;
+          reserved_day: string;
+        }[];
+      };
+      release_platform_spend: {
+        Args: {
+          p_kind: string;
+          p_spend_day: string;
+          p_lamports: number;
         };
         Returns: undefined;
       };
