@@ -79,4 +79,43 @@ describe("preview bundle cache", () => {
     await expect(getPreviewBundle(40, IP)).rejects.toThrow("no such PR");
     expect(limiter.isRateLimited).toHaveBeenCalledTimes(2);
   });
+
+  it("spends one token for requests that miss together", async () => {
+    limiter.isRateLimited.mockClear();
+    const calls = compile.compilePrPreview.mock.calls.length;
+    // A limiter call takes a round trip; every request below arrives during it.
+    limiter.isRateLimited.mockImplementationOnce(
+      () => new Promise((r) => setTimeout(() => r(false), 20))
+    );
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 15 }, () => getPreviewBundle(50, IP))
+    );
+
+    expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+    expect(limiter.isRateLimited).toHaveBeenCalledTimes(1);
+    expect(compile.compilePrPreview).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("lets a waiter from another client use its own bucket", async () => {
+    limiter.isRateLimited.mockClear();
+    limiter.isRateLimited.mockImplementationOnce(
+      () => new Promise((r) => setTimeout(() => r(true), 20))
+    );
+
+    const [first, sameClient, otherClient] = await Promise.allSettled([
+      getPreviewBundle(60, IP),
+      getPreviewBundle(60, IP),
+      getPreviewBundle(60, "198.51.100.9"),
+    ]);
+
+    expect(first.status).toBe("rejected");
+    expect(sameClient.status).toBe("rejected");
+    expect(otherClient.status).toBe("fulfilled");
+    expect(limiter.isRateLimited).toHaveBeenLastCalledWith(
+      "teach-preview-compile",
+      "198.51.100.9",
+      COMPILE_LIMIT
+    );
+  });
 });
