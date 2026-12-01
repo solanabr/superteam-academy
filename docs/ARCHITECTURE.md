@@ -759,9 +759,13 @@ most 20, errors first:
 Lines and columns are 1-based and count characters; `end_col` is exclusive. The
 end equals the start when the compiler output does not show where the span ends.
 `level` is `error` or `warning`, `code` is `null` when the compiler gives none,
-and `message` is at most 300 characters. `stderr` keeps the full compiler text,
-without the server's build directory. Diagnostics are read from the first
-256 KB of that text.
+and `message` is at most 300 characters. `stderr` is compiler text that the server
+rebuilds from rustc's output (`apps/build-server/src/rendered.rs`). For each diagnostic it
+holds the header, the locations, and source rows taken from the submitted files. Labels,
+notes and helps are kept as one line each, and a suggested change only when it is in a
+learner file. Cargo's summary lines are kept too. Of the hidden verification file, only
+locations appear. The text and the diagnostics are read from the first 256 KB of
+compiler output.
 
 Defense in depth: SBF is the compile target, so the output cannot touch the host
 even if the source scan is beaten, and the container runs non-root.

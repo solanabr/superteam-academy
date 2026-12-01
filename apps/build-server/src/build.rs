@@ -509,6 +509,7 @@ impl BuildService {
                     &stderr_task.await.unwrap_or_default(),
                     &[&build_dir_str, resolved_dir_str.unwrap_or_default()],
                     files,
+                    status.success(),
                 )
                 .await;
                 // Trust the compiler's exit status AND require the artifact — never
