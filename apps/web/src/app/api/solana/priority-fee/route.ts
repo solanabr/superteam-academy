@@ -3,7 +3,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { createClient } from "@/lib/supabase/server";
-import { isRateLimited } from "@/lib/rate-limit";
+import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { getConnection } from "@/lib/solana/academy-program";
 import { estimatePriorityFee } from "@/lib/solana/priority-fee";
 import { logError } from "@/lib/logging";
@@ -11,6 +11,27 @@ import { ERROR_IDS } from "@/constants/errorIds";
 
 /** More than any transaction the app builds for a wallet writes. */
 const MAX_ACCOUNTS = 16;
+
+/**
+ * Accounts are cheap to make, so a network gets its own limit. It clears a
+ * classroom behind one address: an estimate is asked for only on a click.
+ */
+const PER_NETWORK_LIMIT = {
+  maxTokens: 20,
+  refillIntervalMs: 60_000,
+  failClosed: true,
+};
+
+/**
+ * A cap on the total across all users, so the number of accounts doesn't
+ * scale the calls on the server key. It is checked last, so a caller over
+ * their own or their network's limit spends nothing from it.
+ */
+const ALL_USERS_LIMIT = {
+  maxTokens: 60,
+  refillIntervalMs: 60_000,
+  failClosed: true,
+};
 
 function parseAccounts(value: unknown): PublicKey[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
@@ -33,9 +54,9 @@ function parseAccounts(value: unknown): PublicKey[] | null {
  * and clamp as the server's own sends, so the browser gets the estimate
  * without the server RPC key. POST so the wallet addresses stay out of URLs.
  *
- * Signed-in only and rate limited: each call spends an RPC request on the
- * server key. The limiter fails closed; a refused caller's wallet code falls
- * back to the floor price, so nothing it signs is blocked.
+ * Signed-in only and rate limited per user and in total: each call spends an
+ * RPC request on the server key. The limiters fail closed; a refused caller's
+ * wallet code falls back to the floor price, so nothing it signs is blocked.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -67,6 +88,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Too many requests. Please try again later." },
         { status: 429, headers: { "Retry-After": "600" } }
+      );
+    }
+    if (
+      await isRateLimited(
+        "solana:priority-fee:ip",
+        getClientIp(request.headers),
+        PER_NETWORK_LIMIT
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Too many requests from this network." },
+        { status: 429, headers: { "Retry-After": "60" } }
+      );
+    }
+    if (await isRateLimited("solana:priority-fee", "all", ALL_USERS_LIMIT)) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later." },
+        { status: 429, headers: { "Retry-After": "60" } }
       );
     }
 
