@@ -351,6 +351,13 @@ fn error_codes_and_log_lines() {
         );
         assert_eq!(academy_log(p), expected, "{name}");
     }
+    // 6038 belongs to the two-step authority change; codes from 6039 on are
+    // numbered on their own.
+    assert_eq!(P::MinterCapRequired as u32, 39);
+    assert_eq!(
+        academy_log(P::MinterCapRequired),
+        "AnchorError occurred. Error Code: MinterCapRequired. Error Number: 6039. Error Message: Minter caps must be greater than zero."
+    );
 }
 
 #[test]

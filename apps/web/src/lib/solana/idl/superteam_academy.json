@@ -1506,6 +1506,11 @@
       "code": 6037,
       "name": "CourseHasEnrollments",
       "msg": "Course with enrollments cannot be closed"
+    },
+    {
+      "code": 6039,
+      "name": "MinterCapRequired",
+      "msg": "Minter caps must be greater than zero"
     }
   ],
   "types": [

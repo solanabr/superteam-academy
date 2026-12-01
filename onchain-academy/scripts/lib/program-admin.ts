@@ -380,16 +380,10 @@ export function buildUpdateConfigIx(
 export interface RegisterMinterParams {
   minter: PublicKey;
   label: string;
-  /** Per-call cap; 0 means unlimited on-chain. */
+  /** Per-call cap; the program refuses 0 (6039). */
   maxXpPerCall: bigint;
-  /** Lifetime cap; 0 means unlimited on-chain. */
+  /** Lifetime cap; the program refuses 0 (6039). */
   maxTotalXp: bigint;
-  /**
-   * Allow the per-call cap to be 0 (unlimited; MAX_XP_PER_MINT still bounds
-   * each call on-chain). The lifetime cap is the only lifetime bound on
-   * reward_xp and award_achievement, so it can never be 0.
-   */
-  allowUnlimited?: boolean;
 }
 
 /** `register_minter`, paid by the authority. */
@@ -401,15 +395,11 @@ export function buildRegisterMinterIx(
   if (Buffer.byteLength(params.label, "utf8") > MAX_LABEL_LEN) {
     throw new UsageError(`--label is longer than ${MAX_LABEL_LEN} bytes`);
   }
-  if (params.maxXpPerCall === 0n && !params.allowUnlimited) {
-    throw new UsageError(
-      "--max-xp-per-call must be greater than 0 (0 means unlimited on-chain; pass --allow-unlimited to mean it)"
-    );
+  if (params.maxXpPerCall === 0n) {
+    throw new UsageError("--max-xp-per-call must be greater than 0");
   }
   if (params.maxTotalXp === 0n) {
-    throw new UsageError(
-      "--max-total-xp must be greater than 0 (0 means unlimited on-chain, which is never allowed here)"
-    );
+    throw new UsageError("--max-total-xp must be greater than 0");
   }
   return new TransactionInstruction({
     programId,

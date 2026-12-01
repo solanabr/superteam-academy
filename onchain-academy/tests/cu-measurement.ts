@@ -49,6 +49,16 @@ const idl = JSON.parse(
 const PROGRAM_ID = new PublicKey(idl.address);
 const MPL_CORE = new PublicKey("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
 
+/**
+ * Keys from fixed seeds: every PDA bump search, and so every CU number, is the
+ * same on every run (each extra bump attempt costs about 1,500 CU).
+ */
+function fixedKey(n: number): Keypair {
+  const seed = new Uint8Array(32);
+  seed[0] = n;
+  return Keypair.fromSeed(seed);
+}
+
 interface Row {
   name: string;
   cu: number | null;
@@ -66,8 +76,32 @@ describe("CU measurement (#121)", () => {
     path.join(ROOT, "tests/fixtures/mpl_core.so")
   );
 
-  const authority = Keypair.generate();
+  const authority = fixedKey(1);
   svm.airdrop(authority.publicKey, BigInt(1000 * LAMPORTS_PER_SOL));
+
+  // `initialize` accepts only the program's upgrade authority, read from the
+  // ProgramData header (tag 3, slot, Some(authority)). This harness loads the
+  // program without one, so write the 45-byte header the check reads.
+  const upgradeableLoader = new PublicKey(
+    "BPFLoaderUpgradeab1e11111111111111111111111"
+  );
+  const [programData] = PublicKey.findProgramAddressSync(
+    [PROGRAM_ID.toBuffer()],
+    upgradeableLoader
+  );
+  {
+    const header = Buffer.alloc(45);
+    header.writeUInt32LE(3, 0);
+    header[12] = 1;
+    authority.publicKey.toBuffer().copy(header, 13);
+    svm.setAccount(programData, {
+      executable: false,
+      owner: upgradeableLoader,
+      lamports: LAMPORTS_PER_SOL,
+      data: header,
+      rentEpoch: 0,
+    });
+  }
 
   const wallet = new anchor.Wallet(authority);
   const provider = new LiteSVMProvider(svm as never, wallet);
@@ -179,7 +213,7 @@ describe("CU measurement (#121)", () => {
   // itself; the umi builder yields the CreateCollectionV2 ix which we sign with
   // the collection keypair + authority and submit through LiteSVM (no RPC).
   function createCredentialCollection(updateAuthority: PublicKey): Keypair {
-    const collection = Keypair.generate();
+    const collection = fixedKey(2);
     const umi = createUmi("http://localhost:8899").use(mplCore());
     const ixs = createCollectionV2(umi, {
       collection: createNoopSigner(fromWeb3JsPublicKey(collection.publicKey)),
@@ -210,10 +244,10 @@ describe("CU measurement (#121)", () => {
   );
 
   it("measures per-instruction CU and writes the baseline", async () => {
-    const xpMint = Keypair.generate();
+    const xpMint = fixedKey(3);
     // Course creator — must match course.creator for finalize_course's creator
     // reward path. Reused across the measured course and the credential course.
-    const creator = Keypair.generate();
+    const creator = fixedKey(4);
     await measure(
       "initialize",
       program.methods.initialize().accountsPartial({
@@ -221,6 +255,7 @@ describe("CU measurement (#121)", () => {
         xpMint: xpMint.publicKey,
         authority: authority.publicKey,
         backendMinterRole,
+        programData,
         systemProgram: SystemProgram.programId,
         tokenProgram: TOKEN_2022_PROGRAM_ID,
       }),
@@ -294,7 +329,7 @@ describe("CU measurement (#121)", () => {
     );
 
     // --- minter lifecycle ---
-    const minter1 = Keypair.generate();
+    const minter1 = fixedKey(5);
     const [minter1Role] = PublicKey.findProgramAddressSync(
       [Buffer.from("minter"), minter1.publicKey.toBuffer()],
       PROGRAM_ID
@@ -305,8 +340,8 @@ describe("CU measurement (#121)", () => {
         .registerMinter({
           minter: minter1.publicKey,
           label: "cu-test",
-          maxXpPerCall: new BN(0),
-          maxTotalXp: new BN(0),
+          maxXpPerCall: new BN(100),
+          maxTotalXp: new BN(1000),
         })
         .accountsPartial({
           config: configPda,
@@ -339,7 +374,7 @@ describe("CU measurement (#121)", () => {
     );
 
     // --- enrollment lifecycle ---
-    const learner1 = Keypair.generate();
+    const learner1 = fixedKey(6);
     svm.airdrop(learner1.publicKey, BigInt(10 * LAMPORTS_PER_SOL));
     const [enroll1] = PublicKey.findProgramAddressSync(
       [
@@ -451,7 +486,7 @@ describe("CU measurement (#121)", () => {
           systemProgram: SystemProgram.programId,
         })
     );
-    const closeLearner = Keypair.generate();
+    const closeLearner = fixedKey(7);
     svm.airdrop(closeLearner.publicKey, BigInt(10 * LAMPORTS_PER_SOL));
     const [closeEnroll] = PublicKey.findProgramAddressSync(
       [
@@ -466,6 +501,8 @@ describe("CU measurement (#121)", () => {
         course: closeCoursePda,
         enrollment: closeEnroll,
         learner: closeLearner.publicKey,
+        // Self-paid, so close_enrollment refunds the learner.
+        payer: closeLearner.publicKey,
         systemProgram: SystemProgram.programId,
       }),
       [closeLearner]
@@ -477,6 +514,8 @@ describe("CU measurement (#121)", () => {
         course: closeCoursePda,
         enrollment: closeEnroll,
         learner: closeLearner.publicKey,
+        // The learner paid its own enrollment rent, so the refund is its.
+        rentRecipient: closeLearner.publicKey,
       }),
       [closeLearner]
     );
@@ -488,7 +527,7 @@ describe("CU measurement (#121)", () => {
       [Buffer.from("achievement"), Buffer.from(achievementId)],
       PROGRAM_ID
     );
-    const achievementCollection = Keypair.generate();
+    const achievementCollection = fixedKey(8);
     await measure(
       "create_achievement_type",
       program.methods
@@ -511,7 +550,7 @@ describe("CU measurement (#121)", () => {
       [achievementCollection]
     );
 
-    const achievementRecipient = Keypair.generate();
+    const achievementRecipient = fixedKey(9);
     const achievementRecipientAta = createXpAta(
       xpMint.publicKey,
       achievementRecipient.publicKey
@@ -524,7 +563,7 @@ describe("CU measurement (#121)", () => {
       ],
       PROGRAM_ID
     );
-    const achievementAsset = Keypair.generate();
+    const achievementAsset = fixedKey(10);
     await measure(
       "award_achievement",
       program.methods.awardAchievement().accountsPartial({
@@ -587,7 +626,7 @@ describe("CU measurement (#121)", () => {
           systemProgram: SystemProgram.programId,
         })
     );
-    const credLearner = Keypair.generate();
+    const credLearner = fixedKey(11);
     svm.airdrop(credLearner.publicKey, BigInt(10 * LAMPORTS_PER_SOL));
     const credLearnerAta = createXpAta(xpMint.publicKey, credLearner.publicKey);
     const [credEnroll] = PublicKey.findProgramAddressSync(
@@ -639,7 +678,7 @@ describe("CU measurement (#121)", () => {
       })
     );
 
-    const credentialAsset = Keypair.generate();
+    const credentialAsset = fixedKey(12);
     await measure(
       "issue_credential",
       program.methods
@@ -687,12 +726,40 @@ describe("CU measurement (#121)", () => {
         })
     );
 
-    // close_course last (closes the "cu-course" PDA).
+    // close_course last, on a course nobody enrolled in: a course anyone ever
+    // enrolled in can't be closed.
+    const emptyCourseId = "cu-empty-course";
+    const [emptyCoursePda] = PublicKey.findProgramAddressSync(
+      [Buffer.from("course"), Buffer.from(emptyCourseId)],
+      PROGRAM_ID
+    );
+    await exec(
+      program.methods
+        .createCourse({
+          courseId: emptyCourseId,
+          creator: authority.publicKey,
+          contentTxId: new Array(32).fill(1),
+          lessonCount: 3,
+          difficulty: 1,
+          xpPerLesson: 10,
+          trackId: 2,
+          trackLevel: 1,
+          prerequisite: null,
+          creatorRewardXp: 0,
+          collection: null,
+        })
+        .accountsPartial({
+          course: emptyCoursePda,
+          config: configPda,
+          authority: authority.publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+    );
     await measure(
       "close_course",
-      program.methods.closeCourse(courseId).accountsPartial({
+      program.methods.closeCourse(emptyCourseId).accountsPartial({
         config: configPda,
-        course: coursePda,
+        course: emptyCoursePda,
         authority: authority.publicKey,
       })
     );

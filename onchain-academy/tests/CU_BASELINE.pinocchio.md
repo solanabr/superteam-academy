@@ -5,25 +5,25 @@ against a release SBF build. Deterministic; no validator required.
 
 | Instruction                 |    CU |
 | --------------------------- | ----: |
-| initialize                  | 18321 |
+| initialize                  | 18439 |
 | update_config (pause)       |   729 |
 | update_config (resume)      |   727 |
-| create_course               |  4634 |
-| update_course               |  2821 |
-| register_minter             |  4359 |
-| update_minter               |  2588 |
+| create_course               |  4762 |
+| update_course               |  2828 |
+| register_minter             |  4361 |
+| update_minter               |  2592 |
 | revoke_minter               |  2612 |
-| enroll                      |  6091 |
-| complete_lesson             |  7595 |
-| finalize_course             | 10888 |
-| reward_xp                   |  6002 |
-| close_enrollment            |  4416 |
+| enroll                      | 10698 |
+| complete_lesson             |  7678 |
+| finalize_course             | 11300 |
+| reward_xp                   |  6006 |
+| close_enrollment            |  4577 |
 | create_achievement_type     | 12729 |
-| award_achievement           | 40172 |
+| award_achievement           | 41681 |
 | deactivate_achievement_type |  2943 |
-| issue_credential            | 34614 |
-| upgrade_credential          | 46552 |
-| close_course                |  2558 |
+| issue_credential            | 34695 |
+| upgrade_credential          | 46623 |
+| close_course                |  4351 |
 
 **Measured 19 transactions across all 18 instructions.**
 `update_config` is measured for both pause and resume; every other

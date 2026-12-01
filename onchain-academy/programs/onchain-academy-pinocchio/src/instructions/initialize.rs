@@ -115,8 +115,8 @@ pub fn process(accounts: &mut [AccountView], _data: &[u8]) -> ProgramResult {
             &mut d,
             authority.address(),
             b"backend",
-            0, // unlimited per-call
-            0, // unlimited lifetime
+            BACKEND_MINTER_MAX_XP_PER_CALL,
+            BACKEND_MINTER_MAX_TOTAL_XP,
             now,
             minter_bump,
         );
