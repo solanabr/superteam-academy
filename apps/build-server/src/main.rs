@@ -6,6 +6,7 @@ mod diagnostics;
 mod error;
 mod metrics;
 mod middlewares;
+mod rendered;
 mod routes;
 
 use std::net::{Ipv4Addr, SocketAddr};

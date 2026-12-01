@@ -1,0 +1,11 @@
+   Compiling academy-program v0.1.0 (/private/tmp/academy-builds/00000000-0000-4000-8000-000000000025)
+error[E0308]: mismatched types
+ --> src/lib.rs:5:58
+  |
+5 | ...                   let label: u64 = "ten";
+  |                                  ---   ^^^^^ expected `u64`, found `&str`
+  |                                  |
+  |                                  expected due to this
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `academy-program` (lib) due to 1 previous error
