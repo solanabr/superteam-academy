@@ -62,13 +62,12 @@ type OnchainActionType =
   | "quest_xp_mint"
   | "enroll";
 
-// Hard ceiling on a single quest mint, matching the REGISTERED MinterRole's
-// on-chain `max_xp_per_call` (scripts/init-program.ts registers the backend
-// signer with maxXpPerCall = 100, and reward_xp enforces it). That is far
-// stricter than either award_xp's 2000 per-award clamp or the program's
-// MAX_XP_PER_MINT of 5000, so this is the binding constraint: an amount above
-// it is guaranteed to revert, which is why it defers instead of retrying.
-// Raising a quest above this needs register_minter re-run with a higher cap.
+// Hard ceiling on a single quest mint. It stays at or below the backend
+// MinterRole's on-chain `max_xp_per_call` (scripts/init-program.ts registers
+// the backend with 1000 by default, and reward_xp enforces it), and well below
+// award_xp's 2000 per-award clamp and the program's MAX_XP_PER_MINT of 5000.
+// An amount above it defers instead of retrying. Raising it needs the role's
+// cap checked first (`update-minter`).
 const MAX_QUEST_MINT_XP = 100;
 
 type AdminClient = ReturnType<typeof createAdminClient>;
