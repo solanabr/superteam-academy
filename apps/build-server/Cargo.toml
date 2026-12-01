@@ -36,5 +36,9 @@ regex = "1"
 subtle = "2"
 parking_lot = "0.12"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# prctl(PR_SET_DUMPABLE) at start (src/hardening.rs)
+libc = "0.2"
+
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["blocking", "json"] }

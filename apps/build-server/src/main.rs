@@ -4,6 +4,7 @@ mod cleanup;
 mod config;
 mod diagnostics;
 mod error;
+mod hardening;
 mod metrics;
 mod middlewares;
 mod rendered;
@@ -38,6 +39,12 @@ use crate::routes::health::HealthState;
 
 #[tokio::main]
 async fn main() {
+    // First, before any request.
+    if let Err(err) = hardening::make_non_dumpable() {
+        eprintln!("refusing to start: the process could not be made non-dumpable: {err}");
+        std::process::exit(1);
+    }
+
     let config = config::Config::from_env();
 
     // Initialize tracing
