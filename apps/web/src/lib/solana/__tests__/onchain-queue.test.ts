@@ -897,7 +897,6 @@ describe("retryPendingOnchainActions — capstone credential gate (LX-E2)", () =
 
   it.each([
     ["deploy_required", 31],
-    ["indeterminate", 31],
     ["deploy_required", 40],
   ] as const)(
     "resolves a %s capstone row on its 32nd attempt or later (attempt_count %i before the claim) with a marker",
@@ -929,6 +928,32 @@ describe("retryPendingOnchainActions — capstone credential gate (LX-E2)", () =
       expect(h.getCourseById).not.toHaveBeenCalled();
     }
   );
+
+  it("defers an indeterminate capstone row past its 32nd attempt: a failed read never expires a row", async () => {
+    h.rows = [
+      {
+        id: "r-cap-unread",
+        action_type: "certificate",
+        reference_id: "course-building-first-program",
+        retry_count: 0,
+        attempt_count: 40,
+        payload: { courseId: "course-building-first-program" },
+      },
+    ];
+    h.fetchEnrollment.mockResolvedValue({
+      completed_at: 1,
+      credential_asset: null,
+    });
+    h.checkCapstoneCredentialGate.mockResolvedValue({
+      status: "indeterminate",
+    });
+
+    await retryPendingOnchainActions(USER_ID);
+
+    const patch = patchFor("r-cap-unread");
+    expect(patch?.resolved_at).toBeUndefined();
+    expect(String(patch?.last_error)).toContain("capstone-gate-indeterminate");
+  });
 
   it("still defers a capstone row before its 32nd attempt", async () => {
     h.rows = [

@@ -23,6 +23,7 @@ import {
   BACKOFF_BASE_MS,
   DRAIN_LIMIT,
   LONG_DEFERRAL_ATTEMPTS,
+  LONG_DEFERRAL_FLOOR_MS,
   MAX_RETRIES,
   groupByUser,
   selectDueRows,
@@ -256,11 +257,19 @@ async function fetchDrainCandidates(
   options: { userId?: string; now: number; limit: number }
 ): Promise<DrainableRow[]> {
   const cutoff = new Date(options.now - BACKOFF_BASE_MS).toISOString();
+  // A row in its once-a-day pause (selection.ts) is not due, so it must not
+  // take a place in the over-fetch either.
+  const dayCutoff = new Date(
+    options.now - LONG_DEFERRAL_FLOOR_MS
+  ).toISOString();
   let query = adminClient
     .from("pending_onchain_actions")
     .select("*")
     .is("resolved_at", null)
-    .or(`last_attempt_at.is.null,last_attempt_at.lt.${cutoff}`);
+    .or(`last_attempt_at.is.null,last_attempt_at.lt.${cutoff}`)
+    .or(
+      `attempt_count.lt.${LONG_DEFERRAL_ATTEMPTS},last_attempt_at.lt.${dayCutoff}`
+    );
 
   if (options.userId) query = query.eq("user_id", options.userId);
 
@@ -462,8 +471,13 @@ async function drainRowsForUser(
             gate.status === "deploy_required" ||
             gate.status === "indeterminate"
           ) {
-            // The claim above made this attempt number attempt_count + 1.
-            if ((row.attempt_count ?? 0) + 1 >= LONG_DEFERRAL_ATTEMPTS) {
+            // The claim above made this attempt number attempt_count + 1. Only
+            // a deploy that is still missing expires the row; a failed read
+            // (indeterminate) never does.
+            if (
+              gate.status === "deploy_required" &&
+              (row.attempt_count ?? 0) + 1 >= LONG_DEFERRAL_ATTEMPTS
+            ) {
               await resolveExpiredCapstoneGate(
                 adminClient,
                 row,
@@ -1200,7 +1214,8 @@ async function resolveExpiredCapstoneGate(
         resolved_at: new Date().toISOString(),
         last_error: `capstone-gate-expired:${reason}:${courseId}`,
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .is("resolved_at", null);
     if (error) throw new Error(error.message);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

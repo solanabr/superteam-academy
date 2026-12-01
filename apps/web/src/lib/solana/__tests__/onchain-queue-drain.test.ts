@@ -139,7 +139,7 @@ vi.mock("@/lib/supabase/admin", () => {
     private eqs: [string, unknown][] = [];
     private isNulls: string[] = [];
     private lts: [string, unknown][] = [];
-    private orCutoff: number | null = null;
+    private ors: string[] = [];
     private limitN: number | null = null;
 
     constructor(private table: string) {}
@@ -179,10 +179,10 @@ vi.mock("@/lib/supabase/admin", () => {
       this.lts.push([column, value]);
       return this;
     }
-    /** Only shape used: `last_attempt_at.is.null,last_attempt_at.lt.<iso>`. */
+    /** PostgREST `or` filters: each is `col.is.null` / `col.lt.<value>`
+     *  terms, any of which passes; several `or()` calls all apply. */
     or(expr: string): this {
-      const match = /last_attempt_at\.lt\.(.+)$/.exec(expr);
-      this.orCutoff = match?.[1] ? Date.parse(match[1]) : null;
+      this.ors.push(expr);
       return this;
     }
     order(): this {
@@ -201,12 +201,18 @@ vi.mock("@/lib/supabase/admin", () => {
       out = out.filter((row) =>
         this.lts.every(([c, v]) => ((row[c] as number) ?? 0) < (v as number))
       );
-      if (this.orCutoff !== null) {
-        out = out.filter((row) => {
-          const last = row.last_attempt_at;
-          if (!last) return true;
-          return Date.parse(last as string) < (this.orCutoff as number);
-        });
+      const term = (row: Record<string, unknown>, t: string): boolean => {
+        const [col, op, ...rest] = t.split(".");
+        const raw = rest.join(".");
+        const value = row[col as string];
+        if (op === "is" && raw === "null") return value == null;
+        if (op !== "lt" || value == null) return false;
+        return typeof value === "number"
+          ? value < Number(raw)
+          : Date.parse(value as string) < Date.parse(raw);
+      };
+      for (const expr of this.ors) {
+        out = out.filter((row) => expr.split(",").some((t) => term(row, t)));
       }
       return this.limitN === null ? out : out.slice(0, this.limitN);
     }
@@ -439,6 +445,27 @@ describe("selection is global and oldest-first", () => {
     expect(h.awardAchievement).toHaveBeenCalledTimes(DRAIN_LIMIT);
     expect(finalPatch("r00").resolved_at).toBeDefined();
     expect(patchesFor(`r${DRAIN_LIMIT + 4}`)).toHaveLength(0);
+  });
+
+  it("keeps rows in their once-a-day pause out of the fetch, so a due row is reached", async () => {
+    const paused = Array.from({ length: 150 }, (_, i) =>
+      row({
+        id: `paused-${i}`,
+        attempt_count: 40,
+        last_attempt_at: new Date(Date.now() - 7 * 3_600_000).toISOString(),
+      })
+    );
+    const due = row({
+      id: "due",
+      attempt_count: 1,
+      last_attempt_at: new Date(Date.now() - 3_600_000).toISOString(),
+    });
+    h.rows = [...paused, due];
+
+    await drainAllPendingOnchainActions();
+
+    expect(patchesFor("due").length).toBeGreaterThan(0);
+    expect(patchesFor("paused-0")).toHaveLength(0);
   });
 
   it("honours an explicit limit, for a smaller budget", async () => {
