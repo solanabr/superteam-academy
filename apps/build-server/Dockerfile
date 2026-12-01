@@ -16,6 +16,17 @@ FROM --platform=linux/amd64 ubuntu:24.04
 ARG AGAVE_VERSION="3.0.14"
 ARG DEBIAN_FRONTEND="noninteractive"
 
+# Ubuntu archive mirror for both the main and the security entries. apt still
+# checks the signed Release files, so the mirror can't change a package. The
+# grep fails the build when the base image's sources no longer match.
+ARG UBUNTU_MIRROR="http://southamerica-east1.gce.archive.ubuntu.com/ubuntu/"
+RUN sed -i \
+      -e "s|http://archive.ubuntu.com/ubuntu/|${UBUNTU_MIRROR}|g" \
+      -e "s|http://security.ubuntu.com/ubuntu/|${UBUNTU_MIRROR}|g" \
+      /etc/apt/sources.list.d/ubuntu.sources \
+    && ! grep -qE "//(archive|security)\.ubuntu\.com/" /etc/apt/sources.list.d/ubuntu.sources \
+    && grep -q "${UBUNTU_MIRROR}" /etc/apt/sources.list.d/ubuntu.sources
+
 # System dependencies for cargo-build-sbf
 RUN apt-get update -qq && apt-get install -y -qq \
     curl build-essential pkg-config libssl-dev libudev-dev ca-certificates \
