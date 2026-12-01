@@ -56,7 +56,7 @@ describe("spend events", () => {
     expect(event.properties).not.toHaveProperty("course_id");
   });
 
-  it("sponsor_declined says why and for which course, nothing else", () => {
+  it("sponsor_declined says why and for which course, under the platform id, with no learner id", () => {
     const event = sponsorDeclinedEvent({
       reason: "already_sponsored",
       courseId: "course-x",
@@ -64,9 +64,10 @@ describe("spend events", () => {
       cluster: "devnet",
     });
 
+    expect(JSON.stringify(event)).not.toContain("user-1");
     expect(event).toEqual({
       event: "sponsor_declined",
-      distinctId: "user-1",
+      distinctId: "platform",
       properties: {
         reason: "already_sponsored",
         course_id: "course-x",

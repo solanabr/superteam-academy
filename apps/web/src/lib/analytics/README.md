@@ -120,8 +120,8 @@ the app's host, a 2 s timeout, and no SDK. Builders live in
 spend ledger columns the dashboard is built from. `platform_spend_settled` is sent
 as `platform` (with `$process_person_profile: false`) and carries no transaction
 signature, which resolves to the learner's wallet; the ledger keeps the signature
-and the user id. `sponsor_declined` uses the learner's user id. No wallet
-addresses or emails.
+and the user id. `sponsor_declined` is sent as `platform` too: server events run
+whatever the visitor chose in the consent banner. No wallet addresses or emails.
 
 | Event                      | Properties                                                                                                                                              | Fires from                                                                                |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
