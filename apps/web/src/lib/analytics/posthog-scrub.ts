@@ -18,7 +18,9 @@ export interface PostHogEvent {
 const URL_OPTIONS = {
   keepParam: (name: string) => name.startsWith("utm_") || name === "ref",
 };
-const PERSONAL_KEY = /^(email|wallet|wallet_?address)$/i;
+// A transaction signature resolves to the wallet that signed it.
+const PERSONAL_KEY =
+  /^(email|wallet|wallet_?address|signature|tx_?signature)$/i;
 const MAX_DEPTH = 8;
 
 function scrub(value: unknown, depth: number): unknown {

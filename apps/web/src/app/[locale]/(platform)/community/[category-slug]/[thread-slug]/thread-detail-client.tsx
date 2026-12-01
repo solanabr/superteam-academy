@@ -250,6 +250,7 @@ export function ThreadDetailClient({ shortId }: ThreadDetailClientProps) {
                   alt=""
                   width={20}
                   height={20}
+                  unoptimized
                   className="h-5 w-5 rounded-full"
                 />
               ) : (

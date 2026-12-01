@@ -167,7 +167,7 @@ export function CurrentCoursesSection({
           30_000,
           "Confirmation"
         );
-        trackEvent("unenrollment_onchain", { courseId, signature: sig });
+        trackEvent("unenrollment_onchain", { courseId });
 
         // On-chain TX succeeded — Helius webhook will sync Supabase.
         // Optimistically update UI.

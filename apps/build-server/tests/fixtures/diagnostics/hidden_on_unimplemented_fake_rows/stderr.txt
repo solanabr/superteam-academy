@@ -1,0 +1,25 @@
+   Compiling academy-program v0.1.0 (/private/tmp/academy-builds/00000000-0000-4000-8000-000000000020)
+error[E0277]: x
+               --> src/lib.rs:1:1
+                |
+              1 | y
+ --> src/_verify.rs:4:11
+  |
+4 |     needs(Circle); // HX
+  |     ----- ^^^^^^ the trait `Shape` is not implemented for `Circle`
+  |     |
+  |     required by a bound introduced by this call
+  |
+  = note: the trait bound `Circle: Shape` is not satisfied
+note: required by a bound in `needs`
+ --> src/_verify.rs:2:13
+  |
+2 | fn needs<T: Shape>(_t: T) {} // HX
+  |             ^^^^^ required by this bound in `needs`
+help: consider borrowing here
+  |
+4 |     needs(&Circle); // HX
+  |           +
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `academy-program` (lib) due to 1 previous error

@@ -34,6 +34,11 @@ pub struct CourseOffsets {
 
 impl CourseOffsets {
     pub fn parse(data: &[u8]) -> Result<Self, ProgramError> {
+        // Every current-layout Course is allocated at COURSE_SIZE; any other
+        // length is an older layout.
+        if data.len() != COURSE_SIZE {
+            return Err(fw(ACCOUNT_DID_NOT_DESERIALIZE));
+        }
         let id_len = read_str_len(data, 8)?;
         validate_utf8(data, 12, id_len)?;
         // fixed run creator..=track_level = 32+32+2+32+1+4+2+1 = 106 bytes

@@ -8,7 +8,8 @@
 //
 //   1. the credential gate — `./capstone-gate` (server-only): withholds the
 //      credential until the deploy recorded for this lesson is a program whose
-//      upgrade authority is the learner's linked wallet;
+//      upgrade authority is the learner's linked wallet or a lab key bound to
+//      the learner;
 //   2. the AI hard-off — `/api/ai/partner`, `/api/lessons/reflect`, and the
 //      lesson client: no AI turn is served on this lesson at all.
 //

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { writeConsent } from "@/lib/analytics/consent";
 import { AnalyticsProvider } from "../analytics-provider";
 
 const identifyUser = vi.fn();
@@ -9,9 +10,12 @@ const auth = vi.hoisted(() => ({ user: null as unknown }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/en" }));
 vi.mock("@/lib/auth/auth-provider", () => ({ useAuth: () => auth }));
+const applyConsent = vi.fn(async (_choice: string) => {});
+const trackPageView = vi.fn();
 vi.mock("@/lib/analytics", () => ({
+  applyConsent: (choice: string) => applyConsent(choice),
   initAnalytics: vi.fn(),
-  trackPageView: vi.fn(),
+  trackPageView: (...args: unknown[]) => trackPageView(...args),
   identifyUser: (...args: unknown[]) => identifyUser(...args),
   resetUser: (...args: unknown[]) => resetUser(...args),
 }));
@@ -63,5 +67,39 @@ describe("AnalyticsProvider identity", () => {
     rerender(<AnalyticsProvider>y</AnalyticsProvider>);
 
     expect(resetUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("AnalyticsProvider consent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.user = null;
+  });
+
+  afterEach(cleanup);
+
+  it("an accept on the page applies it, then sends the page and the id once", async () => {
+    auth.user = learner;
+    render(<AnalyticsProvider>x</AnalyticsProvider>);
+    trackPageView.mockClear();
+    identifyUser.mockClear();
+
+    writeConsent("granted");
+
+    await vi.waitFor(() =>
+      expect(applyConsent).toHaveBeenCalledWith("granted")
+    );
+    await vi.waitFor(() => expect(trackPageView).toHaveBeenCalledWith("/en"));
+    expect(identifyUser).toHaveBeenCalledWith("user-1");
+  });
+
+  it("a refusal applies it and sends nothing", async () => {
+    render(<AnalyticsProvider>x</AnalyticsProvider>);
+    trackPageView.mockClear();
+
+    writeConsent("denied");
+
+    await vi.waitFor(() => expect(applyConsent).toHaveBeenCalledWith("denied"));
+    expect(trackPageView).not.toHaveBeenCalled();
   });
 });

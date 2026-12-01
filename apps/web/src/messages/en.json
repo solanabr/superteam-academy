@@ -1090,6 +1090,7 @@
     "enrollmentInProgress": "An enrollment with completed lessons cannot be closed.",
     "courseHasEnrollments": "A course that anyone has enrolled in cannot be closed.",
     "twoStepAuthorityHandoff": "Change the authority with propose_authority, then accept_authority.",
+    "minterCapRequired": "A minter needs a per-call cap and a lifetime cap above zero.",
     "unknown": "Transaction failed. Please try again."
   },
   "community": {
@@ -1928,5 +1929,15 @@
     "reauthActionGoogle": "Sign in with Google",
     "reauthActionGitHub": "Sign in with GitHub",
     "reauthStarting": "Redirecting…"
+  },
+  "consent": {
+    "title": "Analytics cookies",
+    "body": "We use PostHog and Google Analytics to understand how the site is used and to improve it. They turn on only if you accept, and you can change your choice at any time under \"Cookies and analytics\".",
+    "accept": "Accept",
+    "decline": "Decline",
+    "privacy": "Privacy policy",
+    "footerLink": "Cookies and analytics",
+    "settingsMeta": "Whether PostHog and Google Analytics may run in this browser.",
+    "settingsButton": "Change choice"
   }
 }

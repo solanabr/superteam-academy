@@ -1672,6 +1672,11 @@ export type OnchainAcademy = {
       name: "twoStepAuthorityHandoff";
       msg: "Authority changes require propose_authority and accept_authority";
     },
+    {
+      code: 6039;
+      name: "minterCapRequired";
+      msg: "Minter caps must be greater than zero";
+    },
   ];
   types: [
     {

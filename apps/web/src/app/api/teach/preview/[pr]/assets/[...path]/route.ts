@@ -7,6 +7,7 @@ import {
   imageExt,
   isPlainRepoPath,
 } from "@/lib/content/compile/assets";
+import { getClientIp } from "@/lib/rate-limit";
 import {
   requirePreviewAuth,
   previewUnauthorizedResponse,
@@ -16,6 +17,7 @@ import { fetchContentFile } from "@/lib/teach/preview-compile";
 import { parsePrSegment } from "@/lib/teach/preview-guard";
 import {
   getPreviewBundle,
+  PreviewThrottledError,
   type PreviewBundle,
 } from "@/lib/teach/preview-store";
 
@@ -68,8 +70,14 @@ export async function GET(
 
   let bundle: PreviewBundle;
   try {
-    bundle = await getPreviewBundle(prNumber);
-  } catch {
+    bundle = await getPreviewBundle(prNumber, getClientIp(req.headers));
+  } catch (e) {
+    if (e instanceof PreviewThrottledError) {
+      return NextResponse.json(
+        { error: "Too many previews. Try again shortly." },
+        { status: 429 }
+      );
+    }
     // A failed compile is already surfaced by the preview page itself; an image
     // request must not repeat that noise.
     return NextResponse.json({ error: "Preview unavailable" }, { status: 502 });

@@ -46,30 +46,30 @@ instructions.
 | `update_config (pause)`       |    720 |             0.36% |   99.64% |
 | `update_config (resume)`      |    718 |             0.36% |   99.64% |
 | `create_course`               |  4,622 |             2.31% |   97.69% |
-| `update_course`               |  2,863 |             1.43% |   98.57% |
-| `register_minter`             |  4,321 |             2.16% |   97.84% |
-| `update_minter`               |  2,606 |             1.30% |   98.70% |
+| `update_course`               |  2,858 |             1.43% |   98.57% |
+| `register_minter`             |  4,323 |             2.16% |   97.84% |
+| `update_minter`               |  2,610 |             1.31% |   98.70% |
 | `revoke_minter`               |  2,628 |             1.31% |   98.69% |
-| `enroll`                      |  8,982 |             4.49% |   95.51% |
-| `complete_lesson`             |  7,703 |             3.85% |   96.15% |
-| `finalize_course`             |  8,438 |             4.22% |   95.78% |
-| `reward_xp`                   |  6,105 |             3.05% |   96.95% |
-| `close_enrollment`            |  4,524 |             2.26% |   97.74% |
+| `enroll`                      |  8,977 |             4.49% |   95.51% |
+| `complete_lesson`             |  7,698 |             3.85% |   96.15% |
+| `finalize_course`             |  8,433 |             4.22% |   95.78% |
+| `reward_xp`                   |  6,109 |             3.05% |   96.95% |
+| `close_enrollment`            |  4,519 |             2.26% |   97.74% |
 | `create_achievement_type`     | 11,108 |             5.55% |   94.45% |
-| `award_achievement`           | 36,445 |            18.22% |   81.78% |
-| `deactivate_achievement_type` |  2,930 |             1.47% |   98.53% |
-| `issue_credential`            | 31,135 |            15.57% |   84.43% |
-| `upgrade_credential`          | 37,009 |            18.50% |   81.50% |
-| `close_course`                |  8,680 |             4.34% |   95.66% |
+| `award_achievement`           | 36,454 |            18.23% |   81.77% |
+| `deactivate_achievement_type` |  2,930 |             1.47% |   98.54% |
+| `issue_credential`            | 31,130 |            15.57% |   84.44% |
+| `upgrade_credential`          | 37,004 |            18.50% |   81.50% |
+| `close_course`                |  8,675 |             4.34% |   95.66% |
 | `propose_authority`           |  6,937 |             3.47% |   96.53% |
 | `accept_authority`            |  2,418 |             1.21% |   98.79% |
 
 ## Ruling
 
 **All 20 instructions are within budget.** The worst case is `upgrade_credential`
-at **37,009 CU — 18.50% of the 200,000 CU ceiling** (81.50% headroom).
+at **37,004 CU — 18.50% of the 200,000 CU ceiling** (81.50% headroom).
 Every other instruction sits at or below the next-heaviest (`award_achievement`,
-18.22%), and the median instruction (6,105 CU) is about
+18.23%), and the median instruction (6,109 CU) is about
 3.1% of the ceiling. No instruction is anywhere near the point where a
 `ComputeBudget` bump would be required.
 
@@ -81,9 +81,9 @@ their cost concentrates:
 
 | Instruction          |     CU | % of ceiling | mpl_core CPI               |
 | -------------------- | -----: | -----------: | -------------------------- |
-| `upgrade_credential` | 37,009 |       18.50% | asset update (V2)          |
-| `award_achievement`  | 36,445 |       18.22% | asset mint into collection |
-| `issue_credential`   | 31,135 |       15.57% | asset create               |
+| `upgrade_credential` | 37,004 |       18.50% | asset update (V2)          |
+| `award_achievement`  | 36,454 |       18.23% | asset mint into collection |
+| `issue_credential`   | 31,130 |       15.57% | asset create               |
 
 These are the instructions to watch, because their cost is dominated by a
 callee we do not control. Even so, the heaviest leaves **81.50% headroom**, so
@@ -102,6 +102,9 @@ there is no action to take today.
 | 2026-11-30 | `create_course`                          | 4,617 → 4,620 CU (+3)       | Never hands out course generation 0 (`max(course_nonce, 1)`).                                                                                                                  |
 | 2026-11-30 | `propose_authority` / `accept_authority` | new: 6,937 / 2,418 CU       | Two-step authority handoff. `propose_authority` creates the PendingAuthority PDA.                                                                                              |
 | 2026-11-30 | every other row                          | −9 to +4 CU                 | Two more dispatcher arms. `update_config` (−9) no longer has the authority branch.                                                                                             |
+| 2026-12-01 | `register_minter` / `update_minter`      | +2 / +4 CU                  | Both caps must be greater than zero.                                                                                                                                           |
+| 2026-12-01 | `award_achievement`                      | 36,449 → 36,458 CU (+9)     | Applies the minter's per-call cap to the XP reward.                                                                                                                            |
+| 2026-12-01 | Course readers                           | −5 CU each                  | `CourseOffsets::parse` checks the exact 253-byte length up front. `reward_xp` (+4) moved with codegen.                                                                         |
 
 Every change is well under 2% of the ceiling — the ruling above is unaffected. Worth recording rather than silently regenerating, because the
 gate exists precisely so that an account-list change cannot pass unnoticed.
@@ -172,7 +175,9 @@ and a wandering `std::bad_alloc`/SIGABRT (proven on the ubuntu runner — the sa
 program, the same toolchain, different numbers every run). macOS/arm64 avoids the
 crash because rbpf has no aarch64 JIT, so the bug only surfaces on Linux. The
 CI-enforced, deterministic measurement is the Rust gate above; the JS harness
-remains only for quick local spot-checks by developers already on macOS.
+remains only for quick local spot-checks by developers already on macOS. It uses
+fixed-seed keys, so its PDA bump searches (about 1,500 CU per extra attempt) are
+the same on every run, and it writes the ProgramData header `initialize` checks.
 
 ## CI drift gate
 

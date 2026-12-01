@@ -1,0 +1,21 @@
+   Compiling academy-program v0.1.0 (/private/tmp/academy-builds/00000000-0000-4000-8000-000000000021)
+error[E0277]: `Secret` doesn't implement `Debug`
+ --> src/lib.rs:5:21
+  |
+5 |     format!("{:?}", _verify::Secret { level: 7 })
+  |              ----   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Secret` cannot be formatted using `{:?}` because it doesn't implement `Debug`
+  |              |
+  |              required by this formatting parameter
+  |
+  = help: the trait `Debug` is not implemented for `Secret`
+  = note: add `#[derive(Debug)]` to `Secret` or manually `impl Debug for Secret`
+  = note: this error originates in the macro `$crate::__export::format_args` which comes from the expansion of the macro `format` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: consider annotating `Secret` with `#[derive(Debug)]`
+ --> src/_verify.rs:1:1
+  |
+1 + #[derive(Debug)]
+2 | pub struct Secret { // HX
+  |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `academy-program` (lib) due to 1 previous error

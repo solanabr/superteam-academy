@@ -10,7 +10,10 @@ vi.mock("@/lib/env.server", () => env);
 
 // The store is the compile cache; stub it so this file is about SERVING files.
 // The compile itself is covered in `lib/teach/__tests__/preview-compile-assets`.
-const store = vi.hoisted(() => ({ getPreviewBundle: vi.fn() }));
+const store = vi.hoisted(() => ({
+  getPreviewBundle: vi.fn(),
+  PreviewThrottledError: class PreviewThrottledError extends Error {},
+}));
 vi.mock("@/lib/teach/preview-store", () => store);
 
 import { NextRequest } from "next/server";
@@ -49,8 +52,10 @@ function github(body: Uint8Array, init: ResponseInit = {}): void {
   );
 }
 
+const CLIENT_IP = "203.0.113.7";
+
 function request(authed: boolean): NextRequest {
-  const headers = new Headers();
+  const headers = new Headers({ "x-vercel-forwarded-for": CLIENT_IP });
   if (authed) {
     headers.set(
       "cookie",
@@ -90,7 +95,8 @@ describe("GET /api/teach/preview/[pr]/assets/[...path] (#923)", () => {
     // Our content type, from the extension — never the upstream's.
     expect(res.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
-    expect(store.getPreviewBundle).toHaveBeenCalledWith(34);
+    // The client's address keys the compile bucket on a cache miss.
+    expect(store.getPreviewBundle).toHaveBeenCalledWith(34, CLIENT_IP);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
@@ -195,6 +201,15 @@ describe("GET /api/teach/preview/[pr]/assets/[...path] (#923)", () => {
     const res = await GET(request(true), ctx("34", PNG_KEY.split("/")));
 
     expect(res.status).toBe(502);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("429s when the client's compile bucket is empty", async () => {
+    store.getPreviewBundle.mockRejectedValue(new store.PreviewThrottledError());
+
+    const res = await GET(request(true), ctx("34", PNG_KEY.split("/")));
+
+    expect(res.status).toBe(429);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -10,8 +10,14 @@
  * module-level pre-init queue and are flushed in order once posthog-js loads —
  * without it, every session's first pageview was silently dropped (the
  * 53-pageleave / 14-pageview gap observed 2026-08-19).
+ *
+ * Nothing runs before consent (`consent.ts`): posthog-js is not imported, and
+ * calls are dropped rather than queued, so nothing from before the visitor
+ * accepts is sent after. The queue only covers a granted visit while the
+ * import is in flight.
  */
 
+import { readConsent } from "./consent";
 import {
   scrubPersistedPostHogState,
   scrubPostHogEvent,
@@ -23,6 +29,9 @@ type PostHogInstance = PostHogPersistedState & {
   capture: (eventName: string, properties?: Record<string, unknown>) => void;
   identify: (distinctId: string) => void;
   reset: () => void;
+  opt_out_capturing: () => void;
+  opt_in_capturing: () => void;
+  set_config: (config: Record<string, unknown>) => void;
 };
 
 type QueuedCall =
@@ -62,10 +71,13 @@ function deliver(call: QueuedCall): void {
 }
 
 /**
- * Deliver immediately when initialized; buffer while init is pending; warn
- * once (then drop) when PostHog is unconfigured or its load failed.
+ * Drop without consent; deliver immediately when initialized; buffer while
+ * init is pending; warn once (then drop) when PostHog is unconfigured or its
+ * load failed.
  */
 function dispatch(call: QueuedCall): void {
+  if (readConsent() !== "granted") return;
+
   if (posthog) {
     deliver(call);
     return;
@@ -92,7 +104,13 @@ function dispatch(call: QueuedCall): void {
  * Dynamically imports posthog-js so it is not bundled when unused.
  */
 export async function initPostHog(): Promise<void> {
-  if (typeof window === "undefined" || !isConfigured() || initAttempted) return;
+  if (
+    typeof window === "undefined" ||
+    !isConfigured() ||
+    initAttempted ||
+    readConsent() !== "granted"
+  )
+    return;
 
   initAttempted = true;
 
@@ -177,4 +195,32 @@ export function identifyPostHogUser(userId: string): void {
  */
 export function resetPostHogUser(): void {
   dispatch({ kind: "reset" });
+}
+
+/**
+ * Turns PostHog on after the visitor accepts: the first init, or an opt-in
+ * when it was loaded before and turned off on this page.
+ */
+export async function enablePostHog(): Promise<void> {
+  if (posthog) {
+    posthog.set_config({ disable_persistence: false });
+    posthog.opt_in_capturing();
+    return;
+  }
+  await initPostHog();
+}
+
+/**
+ * Turns PostHog off after the visitor declines: no more capture, a fresh
+ * identity, and nothing queued. Persistence goes off too: the live instance
+ * still saves on its own (activity, autocapture, the unload handler), and an
+ * opt-out alone let it write the `ph_` cookie back on the next page load. The
+ * caller then clears the cookies and storage.
+ */
+export function disablePostHog(): void {
+  preInitQueue.length = 0;
+  if (!posthog) return;
+  posthog.opt_out_capturing();
+  posthog.reset();
+  posthog.set_config({ disable_persistence: true });
 }

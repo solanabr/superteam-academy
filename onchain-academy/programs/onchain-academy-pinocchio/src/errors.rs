@@ -57,6 +57,7 @@ pub enum AcademyError {
     EnrollmentInProgress = 36,
     CourseHasEnrollments = 37,
     TwoStepAuthorityHandoff = 38,
+    MinterCapRequired = 39,
 }
 
 macro_rules! anchor_log {
@@ -75,7 +76,7 @@ macro_rules! anchor_log {
 
 /// One pre-baked log line per `AcademyError` variant, indexed by ordinal.
 /// Names/numbers/messages match the IDL `errors` table verbatim.
-const ACADEMY_LOGS: [&str; 39] = [
+const ACADEMY_LOGS: [&str; 40] = [
     anchor_log!("Unauthorized", 6000, "Unauthorized signer"),
     anchor_log!("CourseNotActive", 6001, "Course not active"),
     anchor_log!("LessonOutOfBounds", 6002, "Lesson index out of bounds"),
@@ -203,12 +204,17 @@ const ACADEMY_LOGS: [&str; 39] = [
         6038,
         "Authority changes require propose_authority and accept_authority"
     ),
+    anchor_log!(
+        "MinterCapRequired",
+        6039,
+        "Minter caps must be greater than zero"
+    ),
 ];
 
 /// Logs the Anchor-format error line and returns the matching custom error.
 #[cold]
 pub fn academy(e: AcademyError) -> ProgramError {
-    sol_log(ACADEMY_LOGS[e as usize]);
+    sol_log(academy_log(e));
     ProgramError::Custom(6000 + e as u32)
 }
 

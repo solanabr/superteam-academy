@@ -2,9 +2,11 @@
 //!
 //! `cargo-build-sbf` keeps cargo's stdout to itself and drops it when the build
 //! fails, so cargo's JSON messages never reach this process. The rendered text
-//! is the only form of a diagnostic the server gets.
+//! is the only form of a diagnostic the server gets. The text returned to the
+//! learner is rebuilt from it (`rendered.rs`); no raw line goes back.
 
 use crate::cache::Files;
+use crate::rendered::render_output;
 
 use regex::Regex;
 use serde::Serialize;
@@ -19,9 +21,9 @@ pub const MAX_CODE_CHARS: usize = 16;
 /// code (`VERIFY_PATH` in `apps/web/src/lib/challenge/harness.ts`). The learner
 /// never sees its source, so the returned stderr doesn't show it either.
 pub const HIDDEN_FILE: &str = "/src/_verify.rs";
-/// Returned in place of stderr when the filter for the hidden file can't run.
+/// Returned in place of stderr when the rebuilt text can't be prepared.
 pub const WITHHELD_STDERR: &str = "The compiler output could not be prepared.";
-/// Stands in for the source rows of the hidden file in the returned stderr.
+/// Stands in for the source rows of the hidden file in the returned text.
 pub const HIDDEN_SOURCE_NOTE: &str = "  = note: the hidden verification file's source is not shown";
 
 /// How much of stderr is parsed. A full set of 20 rendered diagnostics is a few
@@ -79,148 +81,38 @@ pub fn parse_diagnostics(stderr: &str, files: &Files) -> Vec<Diagnostic> {
     parse(stderr, files).0
 }
 
-/// `raw` compiler stderr as the caller gets it, and its diagnostics. The parse
-/// runs off the async runtime. If it does not finish, the build keeps its
-/// result and gets no diagnostics. The diagnostics are read before the hidden
-/// file's source rows are removed, so their spans stay exact.
+/// The compiler text the learner gets for `raw` stderr, and its diagnostics.
+/// `exited_ok` is the compiler's exit status. Both run off the async runtime.
+/// If the parse does not finish, the build keeps its result and gets no
+/// diagnostics; if the text can't be rebuilt, it is withheld.
 pub async fn read_compiler_output(
     raw: &str,
     build_dirs: &[&str],
     files: &Files,
+    exited_ok: bool,
 ) -> (String, Vec<Diagnostic>) {
     let stderr = strip_build_dir(raw, build_dirs);
     let parsed = parsed_part(&stderr).to_owned();
+    let parse_files = files.clone();
+    let diagnostics = blocking_or_none(move || parse_diagnostics(&parsed, &parse_files)).await;
     let files = files.clone();
-    let diagnostics = blocking_or_none(move || parse_diagnostics(&parsed, &files)).await;
-    (shown_stderr(stderr).await, diagnostics)
-}
-
-/// `stderr` as the learner may see it, prepared off the async runtime: the full
-/// text can be large. If the work does not finish, the text is withheld, never
-/// returned with the hidden file's rows.
-async fn shown_stderr(stderr: String) -> String {
-    tokio::task::spawn_blocking(move || hide_source_rows(&stderr, HIDDEN_FILE))
+    let text = tokio::task::spawn_blocking(move || render_output(&stderr, &files, exited_ok))
         .await
         .unwrap_or_else(|error| {
-            tracing::warn!(%error, "Compiler output filter did not finish");
+            tracing::warn!(%error, "Compiler output rebuild did not finish");
             WITHHELD_STDERR.to_string()
-        })
-}
-
-/// `stderr` without the source rows rustc prints for `hidden`: the numbered
-/// snippet lines, their `|` gutter and underline rows, and suggestion rows.
-/// What stays: each diagnostic's header, every location line, notes and help
-/// lines, and the snippets of every other file. One note marks each place where
-/// rows were removed.
-///
-/// Diagnostic text can hold learner text (a `#[must_use]` reason, a
-/// `#[deprecated]` note, an `#[diagnostic::on_unimplemented]` note), and rustc
-/// prints its extra lines indented, blank or not. So only rustc's own structure
-/// moves the filter:
-/// - An `error` or `warning` header at column 0 starts a diagnostic and ends
-///   any hidden span.
-/// - A `-->` or `:::` location starts a span only when the next line is the
-///   empty gutter row at its own indent (`<indent + 1 spaces>|`). A location
-///   that learner text imitates has no such row after it and stays text.
-/// - The diagnostic's primary file is the last such location before its first
-///   numbered source row. A `note:` or `help:` sub-diagnostic at column 0 goes
-///   back to the primary file until its own location, so a suggestion with no
-///   location keeps the primary file's rows hidden.
-/// - Blank lines end nothing.
-pub fn hide_source_rows(stderr: &str, hidden: &str) -> String {
-    let hidden = hidden.trim_start_matches('/');
-    let lines: Vec<&str> = stderr.split_inclusive('\n').collect();
-    let text = |at: usize| lines.get(at).map(|l| l.trim_end_matches(['\n', '\r']));
-    let mut out = String::with_capacity(stderr.len());
-    let mut in_hidden = false;
-    let mut noted = false;
-    let mut primary_hidden = false;
-    let mut seen_source = false;
-    for (at, line) in lines.iter().enumerate() {
-        let current = text(at).unwrap_or_default();
-        if header_regex().is_match(current) {
-            in_hidden = false;
-            noted = false;
-            primary_hidden = false;
-            seen_source = false;
-        } else if sub_header_regex().is_match(current) {
-            in_hidden = primary_hidden;
-            noted = false;
-        } else if let Some(file) = span_location(current)
-            .filter(|(indent, _)| text(at + 1).is_some_and(|n| is_gutter_row(n, *indent)))
-            .map(|(_, file)| file)
-        {
-            in_hidden = file == hidden;
-            noted = false;
-            if !seen_source {
-                primary_hidden = in_hidden;
-            }
-        } else if is_source_row(current) {
-            if current
-                .trim_start()
-                .starts_with(|c: char| c.is_ascii_digit())
-            {
-                seen_source = true;
-            }
-            if in_hidden {
-                if !noted {
-                    out.push_str(HIDDEN_SOURCE_NOTE);
-                    out.push('\n');
-                    noted = true;
-                }
-                continue;
-            }
-        } else if in_hidden {
-            // Text inside a hidden span: a suggestion drawn under it gets its
-            // own note.
-            noted = false;
-        }
-        out.push_str(line);
-    }
-    out
+        });
+    (text, diagnostics)
 }
 
 /// The empty gutter row rustc prints right under a location line at `indent`.
-fn is_gutter_row(line: &str, indent: usize) -> bool {
+pub(crate) fn is_gutter_row(line: &str, indent: usize) -> bool {
     line.len() == indent + 2 && line.ends_with('|') && line[..indent + 1].bytes().all(|b| b == b' ')
 }
 
 fn sub_header_regex() -> &'static Regex {
     static SUB_HEADER: OnceLock<Regex> = OnceLock::new();
     SUB_HEADER.get_or_init(|| Regex::new(r"^(note|help)(?:\[[^\]]+\])?: ").unwrap())
-}
-
-/// The indent and file of a `--> file:line:col` or `::: file:line:col` line,
-/// as rustc printed the file relative to the build directory.
-fn span_location(line: &str) -> Option<(usize, &str)> {
-    let rest = line.trim_start();
-    let indent = line.len() - rest.len();
-    let rest = rest
-        .strip_prefix("-->")
-        .or_else(|| rest.strip_prefix(":::"))?
-        .trim_start();
-    let mut parts = rest.rsplitn(3, ':');
-    let (_col, _line, file) = (parts.next()?, parts.next()?, parts.next()?);
-    Some((
-        indent,
-        file.trim_start_matches("./").trim_start_matches('/'),
-    ))
-}
-
-/// A row of a rendered snippet or suggestion: `12 |     code`, `   |  ^^^`,
-/// `...`, or a diff-style suggestion row such as `2 +     code`.
-fn is_source_row(line: &str) -> bool {
-    let rest = line.trim_start();
-    if rest == "..." {
-        return true;
-    }
-    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    let rest = rest.trim_start();
-    let mut chars = rest.chars();
-    matches!(
-        (chars.next(), chars.next()),
-        (Some('|'), _) | (Some('+' | '-' | '~'), None | Some(' '))
-    )
 }
 
 async fn blocking_or_none<F>(work: F) -> Vec<Diagnostic>
@@ -237,7 +129,7 @@ where
 
 /// The start of `stderr` that is parsed: at most `MAX_PARSED_BYTES`, ending
 /// after a complete line.
-fn parsed_part(stderr: &str) -> &str {
+pub(crate) fn parsed_part(stderr: &str) -> &str {
     if stderr.len() <= MAX_PARSED_BYTES {
         return stderr;
     }
@@ -320,13 +212,8 @@ fn parse(stderr: &str, files: &Files) -> (Vec<Diagnostic>, Work) {
         if level == Level::Warning && warnings.len() == MAX_DIAGNOSTICS {
             continue;
         }
-        // A diagnostic runs to the next blank line or the next header.
-        let Some((at, location)) = lines[i + 1..]
-            .iter()
-            .take_while(|l| !l.trim().is_empty() && !header_regex().is_match(l))
-            .enumerate()
-            .find_map(|(at, l)| Some((at, location_regex().captures(l)?)))
-        else {
+        let prefix = header.get(3).map_or(0, |m| m.start());
+        let Some((at, location)) = primary_location(&lines, i + 1, prefix) else {
             continue;
         };
 
@@ -368,6 +255,39 @@ fn parse(stderr: &str, files: &Files) -> (Vec<Diagnostic>, Work) {
     errors.append(&mut warnings);
     errors.truncate(MAX_DIAGNOSTICS);
     (errors, work)
+}
+
+/// The diagnostic's primary `-->` location below the header at `from - 1`, and
+/// its index from `from`. Learner text continues the header indented by at
+/// least `prefix` (the header's `error[E0277]: `), so those lines are skipped;
+/// the location must be followed by its gutter row; and it comes before the
+/// first `note:`/`help:` child and the next header.
+fn primary_location<'a>(
+    lines: &[&'a str],
+    from: usize,
+    prefix: usize,
+) -> Option<(usize, regex::Captures<'a>)> {
+    let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
+    let mut continuing = true;
+    for (at, line) in lines.iter().enumerate().skip(from) {
+        if header_regex().is_match(line) || sub_header_regex().is_match(line) {
+            return None;
+        }
+        if continuing && (line.trim().is_empty() || indent(line) >= prefix) {
+            continue;
+        }
+        continuing = false;
+        let Some(found) = location_regex().captures(line) else {
+            continue;
+        };
+        if lines
+            .get(at + 1)
+            .is_some_and(|next| is_gutter_row(next, indent(line)))
+        {
+            return Some((at - from, found));
+        }
+    }
+    None
 }
 
 /// One line of a rendered source snippet: its line number, if it shows a source
@@ -568,150 +488,35 @@ mod tests {
     }
 
     #[test]
-    fn hidden_file_rows_leave_the_returned_stderr() {
-        let stderr = hide_source_rows(fixture!("second_file", "stderr.txt"), HIDDEN_FILE);
-        // The harness line and the suggestion drawn under it are gone.
-        assert!(
-            !stderr.contains("crate::ping() + crate::pong()"),
-            "{stderr}"
+    fn a_location_in_the_header_text_is_not_the_primary() {
+        // `#[diagnostic::on_unimplemented(message = "x\n --> src/lib.rs:1:1\n  |\n1 | y")]`
+        // prints a fake location, gutter row and numbered row as the header's
+        // continuation, ahead of the real ` --> src/_verify.rs:4:11`.
+        let files = vec![
+            [
+                "/src/lib.rs".to_string(),
+                fixture!("hidden_on_unimplemented_fake_rows", "lib.rs").to_string(),
+            ],
+            [
+                "/src/_verify.rs".to_string(),
+                fixture!("hidden_on_unimplemented_fake_rows", "_verify.rs").to_string(),
+            ],
+        ];
+        let found = parse_diagnostics(
+            fixture!("hidden_on_unimplemented_fake_rows", "stderr.txt"),
+            &files,
         );
-        assert!(
-            !stderr.contains("help: a function with a similar name exists"),
-            "{stderr}"
+        assert_eq!(
+            found,
+            [diagnostic(
+                "/src/_verify.rs",
+                (4, 11),
+                (4, 17),
+                Level::Error,
+                Some("E0277"),
+                "x",
+            )]
         );
-        // The header, the location, the learner's own snippet and the count stay.
-        for kept in [
-            "error[E0425]: cannot find function `pong` in the crate root",
-            " --> src/_verify.rs:2:28",
-            " ::: src/lib.rs:3:1",
-            "3 | pub fn ping() -> u64 {",
-            "similarly named function `ping` defined here",
-            "due to 1 previous error",
-            HIDDEN_SOURCE_NOTE,
-        ] {
-            assert!(stderr.contains(kept), "missing {kept:?} in\n{stderr}");
-        }
-        assert_eq!(stderr.matches(HIDDEN_SOURCE_NOTE).count(), 1);
-    }
-
-    // The next three fixtures come from host rustc 1.97.1 (`cargo build`), not
-    // cargo-build-sbf: the text layout is rustc's renderer in both.
-
-    #[test]
-    fn a_blank_line_in_learner_text_does_not_end_a_hidden_span() {
-        let stderr = hide_source_rows(fixture!("hidden_must_use_blank", "stderr.txt"), HIDDEN_FILE);
-        // Both the primary row and the suggestion row are harness line 5.
-        assert!(!stderr.contains("crate::ping()"), "{stderr}");
-        for kept in [
-            " --> src/_verify.rs:5:5",
-            "= note: use it",
-            "really",
-            "help: use `let _ = ...` to ignore the resulting value",
-            "generated 1 warning",
-        ] {
-            assert!(stderr.contains(kept), "missing {kept:?} in\n{stderr}");
-        }
-        assert_eq!(stderr.matches(HIDDEN_SOURCE_NOTE).count(), 2);
-    }
-
-    #[test]
-    fn a_location_in_learner_text_does_not_end_a_hidden_span() {
-        let stderr = hide_source_rows(
-            fixture!("hidden_must_use_fake_location", "stderr.txt"),
-            HIDDEN_FILE,
-        );
-        assert!(!stderr.contains("crate::ping()"), "{stderr}");
-        // The learner's fake location stays as text.
-        assert!(stderr.contains("           --> src/lib.rs:1:1"), "{stderr}");
-        assert!(stderr.contains("help: use `let _ = ...`"), "{stderr}");
-    }
-
-    #[test]
-    fn an_on_unimplemented_note_keeps_learner_rows_and_hides_harness_rows() {
-        let stderr = hide_source_rows(
-            fixture!("hidden_on_unimplemented", "stderr.txt"),
-            HIDDEN_FILE,
-        );
-        for hidden in ["needs_shape(hidden_harness_secret)", "fn needs_shape<T"] {
-            assert!(!stderr.contains(hidden), "{hidden:?} shown in\n{stderr}");
-        }
-        for kept in [
-            "13 | pub struct Circle;",
-            " 9 | pub trait Shape {",
-            "= note: learner note",
-            "  --> src/_verify.rs:2:19",
-            "due to 1 previous error",
-        ] {
-            assert!(stderr.contains(kept), "missing {kept:?} in\n{stderr}");
-        }
-    }
-
-    // From the release review's probe kit (host rustc 1.97.1). Every harness
-    // line there ends with `// HX`.
-
-    #[test]
-    fn a_suggestion_with_no_location_keeps_the_primary_file() {
-        // E0061: primary in the harness, a child note in lib.rs, then a help
-        // suggestion with no location of its own that redraws harness line 3.
-        let stderr = hide_source_rows(fixture!("hidden_e0061", "stderr.txt"), HIDDEN_FILE);
-        assert!(!stderr.contains("// HX"), "{stderr}");
-        for kept in [
-            "error[E0061]: this function takes 2 arguments but 1 argument was supplied",
-            "note: function defined here",
-            "3 | pub fn pair(a: u64, b: u64) -> u64 { a + b }",
-            "help: provide the argument",
-        ] {
-            assert!(stderr.contains(kept), "missing {kept:?} in\n{stderr}");
-        }
-    }
-
-    #[test]
-    fn a_fake_location_ahead_of_the_real_one_is_text() {
-        // `#[deprecated(note = "x\n --> src/lib.rs:1:1")]` prints its fake
-        // location before the real `--> src/_verify.rs`.
-        let stderr = hide_source_rows(fixture!("hidden_dep_loc_i1", "stderr.txt"), HIDDEN_FILE);
-        assert!(!stderr.contains("// HX"), "{stderr}");
-        assert!(stderr.contains("          --> src/lib.rs:1:1"), "{stderr}");
-        assert!(stderr.contains(" --> src/_verify.rs:3:12"), "{stderr}");
-    }
-
-    #[test]
-    fn learner_file_errors_are_unchanged() {
-        for case in [
-            fixture!("missing_item", "stderr.txt"),
-            fixture!("type_mismatch", "stderr.txt"),
-            fixture!("macro_expansion", "stderr.txt"),
-            fixture!("warning_only", "stderr.txt"),
-            fixture!("non_ascii", "stderr.txt"),
-        ] {
-            assert_eq!(hide_source_rows(case, HIDDEN_FILE), case);
-        }
-    }
-
-    #[test]
-    fn a_suggestion_for_the_hidden_file_is_removed_too() {
-        let stderr = "error[E0425]: cannot find function `pong` in the crate root\n \
- --> src/_verify.rs:2:28\n  |\n2 |     crate::ping() + crate::pong()\n  |                            ^^^^\n  |\n\
-help: a function with a similar name exists\n  |\n2 -     crate::ping() + crate::pong()\n\
-2 +     crate::ping() + crate::ping()\n  |\n\n\
-error: could not compile `academy-program` (lib) due to 1 previous error\n";
-        let hidden = hide_source_rows(stderr, HIDDEN_FILE);
-        assert!(!hidden.contains("crate::pong()"), "{hidden}");
-        assert!(hidden.contains("help: a function with a similar name exists"));
-        assert!(hidden.contains("due to 1 previous error"));
-        assert_eq!(hidden.matches(HIDDEN_SOURCE_NOTE).count(), 2);
-    }
-
-    #[test]
-    fn a_hidden_span_inside_a_learner_error_loses_only_its_rows() {
-        let stderr = "error[E0308]: mismatched types\n --> src/lib.rs:4:5\n  |\n4 |     ping()\n\
-  |     ^^^^^^ expected `u32`, found `u64`\n  |\n ::: src/_verify.rs:7:9\n  |\n7 |     let secret = 42;\n\
-  |         ------ expected due to this\n\n";
-        let hidden = hide_source_rows(stderr, HIDDEN_FILE);
-        assert!(hidden.contains("4 |     ping()"), "{hidden}");
-        assert!(hidden.contains(" ::: src/_verify.rs:7:9"));
-        assert!(!hidden.contains("let secret = 42"), "{hidden}");
-        assert!(!hidden.contains("expected due to this"), "{hidden}");
     }
 
     #[tokio::test]
@@ -727,7 +532,7 @@ error: could not compile `academy-program` (lib) due to 1 previous error\n";
             ],
         ];
         let (stderr, diagnostics) =
-            read_compiler_output(fixture!("second_file", "stderr.txt"), &[], &files).await;
+            read_compiler_output(fixture!("second_file", "stderr.txt"), &[], &files, false).await;
         assert!(!stderr.contains("crate::pong()"));
         assert_eq!(diagnostics.len(), 1);
         assert_eq!((diagnostics[0].col, diagnostics[0].end_col), (28, 32));
@@ -1053,7 +858,7 @@ error: could not compile `academy-program` (lib) due to 1 previous error\n";
     }
 
     #[tokio::test]
-    async fn returned_stderr_is_not_cut_by_the_parse_cap() {
+    async fn returned_text_covers_the_parsed_part_and_says_it_was_cut() {
         let dir = "/tmp/academy-builds/00000000-0000-4000-8000-000000000001";
         let filler = format!("   Compiling some-crate v1.0.0 ({dir})\n").repeat(8_000);
         let raw = [
@@ -1063,12 +868,19 @@ error: could not compile `academy-program` (lib) due to 1 previous error\n";
         ]
         .concat();
 
-        let (stderr, found) = read_compiler_output(&raw, &[dir], &lib("")).await;
+        let (text, found) = read_compiler_output(&raw, &[dir], &lib(""), false).await;
         let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
 
-        assert_eq!(stderr, strip_build_dir(&raw, &[dir]));
-        assert!(stderr.len() > MAX_PARSED_BYTES);
-        assert!(stderr.ends_with("error: late\n --> /src/lib.rs:2:1\n  |\n\n"));
+        assert!(
+            text.starts_with("error: early\n --> src/lib.rs:1:1\n"),
+            "{text}"
+        );
+        assert!(!text.contains("late"), "{text}");
+        assert!(!text.contains("Compiling"), "{text}");
+        assert!(
+            text.ends_with(&format!("{}\n", crate::rendered::OUTPUT_CUT)),
+            "{text}"
+        );
         assert_eq!(messages, ["early"]);
     }
 

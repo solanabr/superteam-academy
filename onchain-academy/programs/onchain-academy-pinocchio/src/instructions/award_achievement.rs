@@ -180,6 +180,14 @@ pub fn process(accounts: &mut [AccountView], _data: &[u8]) -> ProgramResult {
                 xp_reward as u64 <= MAX_XP_PER_MINT,
                 AcademyError::XpAmountExceedsMax
             );
+            // A role written before caps were required may hold 0: no cap.
+            let max_per_call = role_off.max_xp_per_call(&d);
+            if max_per_call > 0 {
+                require!(
+                    xp_reward as u64 <= max_per_call,
+                    AcademyError::MinterAmountExceeded
+                );
+            }
             let new_total = role_off
                 .total_xp_minted(&d)
                 .checked_add(xp_reward as u64)

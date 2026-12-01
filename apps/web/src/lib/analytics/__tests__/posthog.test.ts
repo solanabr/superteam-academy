@@ -7,6 +7,12 @@
 // implementation.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
+// Loading needs a stored analytics consent (`consent.ts`); these tests cover
+// what happens once the visitor has accepted.
+beforeEach(() => {
+  document.cookie = "stbr_consent=v1.granted; Path=/";
+});
+
 type PostHogModule = typeof import("../posthog");
 
 const mockPostHog = {

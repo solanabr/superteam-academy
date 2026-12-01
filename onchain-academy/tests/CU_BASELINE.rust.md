@@ -12,21 +12,21 @@ Regenerate: `CU_BASELINE_REGEN=1 cargo test --manifest-path tests/differential/C
 | update_config (pause)       |   720 |
 | update_config (resume)      |   718 |
 | create_course               |  4622 |
-| update_course               |  2863 |
-| register_minter             |  4321 |
-| update_minter               |  2606 |
+| update_course               |  2858 |
+| register_minter             |  4323 |
+| update_minter               |  2610 |
 | revoke_minter               |  2628 |
-| enroll                      |  8982 |
-| complete_lesson             |  7703 |
-| finalize_course             |  8438 |
-| reward_xp                   |  6105 |
-| close_enrollment            |  4524 |
+| enroll                      |  8977 |
+| complete_lesson             |  7698 |
+| finalize_course             |  8433 |
+| reward_xp                   |  6109 |
+| close_enrollment            |  4519 |
 | create_achievement_type     | 11108 |
-| award_achievement           | 36445 |
+| award_achievement           | 36454 |
 | deactivate_achievement_type |  2930 |
-| issue_credential            | 31135 |
-| upgrade_credential          | 37009 |
-| close_course                |  8680 |
+| issue_credential            | 31130 |
+| upgrade_credential          | 37004 |
+| close_course                |  8675 |
 | propose_authority           |  6937 |
 | accept_authority            |  2418 |
 

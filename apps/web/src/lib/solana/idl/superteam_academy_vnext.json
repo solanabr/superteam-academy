@@ -1620,6 +1620,11 @@
       "code": 6038,
       "name": "TwoStepAuthorityHandoff",
       "msg": "Authority changes require propose_authority and accept_authority"
+    },
+    {
+      "code": 6039,
+      "name": "MinterCapRequired",
+      "msg": "Minter caps must be greater than zero"
     }
   ],
   "types": [

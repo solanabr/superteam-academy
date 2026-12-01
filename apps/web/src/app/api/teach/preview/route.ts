@@ -13,6 +13,7 @@ import {
   ContentValidationError,
   GitHubUnavailableError,
 } from "@/lib/teach/preview-compile";
+import { COMPILE_LIMIT } from "@/lib/teach/preview-store";
 
 // Downloads + compiles a repo tarball: needs the Node runtime (gunzip/Buffer)
 // and more than the default edge budget.
@@ -47,12 +48,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // Each preview downloads and compiles a repo tarball, so it is far heavier
   // than a normal read — throttle it per client.
   const ip = getClientIp(req.headers);
-  if (
-    await isRateLimited("teach-preview-compile", ip, {
-      maxTokens: 12,
-      refillIntervalMs: 60_000,
-    })
-  ) {
+  if (await isRateLimited("teach-preview-compile", ip, COMPILE_LIMIT)) {
     return NextResponse.json(
       { error: "Too many previews. Try again shortly." },
       { status: 429 }

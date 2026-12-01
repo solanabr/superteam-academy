@@ -250,6 +250,78 @@ export type Database = {
           },
         ];
       };
+      deployed_program_claims: {
+        Row: {
+          claimed_at: string;
+          course_id: string;
+          lesson_id: string;
+          program_hash: string;
+          user_id: string | null;
+        };
+        Insert: {
+          claimed_at?: string;
+          course_id: string;
+          lesson_id: string;
+          program_hash: string;
+          user_id?: string | null;
+        };
+        Update: {
+          claimed_at?: string;
+          course_id?: string;
+          lesson_id?: string;
+          program_hash?: string;
+          user_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "deployed_program_claims_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "community_stats";
+            referencedColumns: ["user_id"];
+          },
+          {
+            foreignKeyName: "deployed_program_claims_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      lab_key_bindings: {
+        Row: {
+          bound_at: string;
+          key_hash: string;
+          user_id: string | null;
+        };
+        Insert: {
+          bound_at?: string;
+          key_hash: string;
+          user_id?: string | null;
+        };
+        Update: {
+          bound_at?: string;
+          key_hash?: string;
+          user_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lab_key_bindings_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "community_stats";
+            referencedColumns: ["user_id"];
+          },
+          {
+            foreignKeyName: "lab_key_bindings_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       deployed_programs: {
         Row: {
           course_id: string;
@@ -1597,6 +1669,21 @@ export type Database = {
       merge_wallet_shell_account: {
         Args: { p_target: string; p_shell: string; p_wallet: string };
         Returns: Record<string, unknown>;
+      };
+      /**
+       * Binds the lab key to the account, claims the program for the lesson
+       * and upserts deployed_programs, in one transaction
+       * (20261201120000_lab_key_bindings). service_role only.
+       */
+      record_lab_deploy: {
+        Args: {
+          p_user_id: string;
+          p_course_id: string;
+          p_lesson_id: string;
+          p_program_id: string;
+          p_lab_key: string;
+        };
+        Returns: string;
       };
       /**
        * Subject rung of /api/auth/dynamic (#1055): auth.identities lookup by

@@ -396,6 +396,36 @@ export const SCHEMA_EXPECTATIONS: readonly SchemaExpectation[] = [
     description:
       "attended-events list on profiles — the Events section stays empty without it",
   },
+  {
+    kind: "rpc",
+    // Writes if it ever runs, so the args are inert: the nil user has no
+    // profile, and the binding's foreign key raises before anything is kept.
+    rpc: "record_lab_deploy",
+    args: {
+      p_user_id: NIL_UUID,
+      p_course_id: "",
+      p_lesson_id: "",
+      p_program_id: "",
+      p_lab_key: "",
+    },
+    migration: "20261201120000_lab_key_bindings.sql",
+    description:
+      "in-lesson deploy save — /api/deploy/save 500s without it, so no lab deploy is recorded",
+  },
+  {
+    kind: "table",
+    table: "lab_key_bindings",
+    migration: "20261201120000_lab_key_bindings.sql",
+    description:
+      "lab keys bound to accounts — the capstone credential gate reads it",
+  },
+  {
+    kind: "table",
+    table: "deployed_program_claims",
+    migration: "20261201120000_lab_key_bindings.sql",
+    description:
+      "one account per program in a lesson — the capstone credential gate reads it",
+  },
 ];
 
 // PostgREST "not found in schema cache" + Postgres undefined-object SQLSTATEs.

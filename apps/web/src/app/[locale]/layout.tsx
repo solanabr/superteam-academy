@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { locales, type Locale } from "@/lib/i18n/config";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { AnalyticsProvider } from "@/components/analytics/analytics-provider";
+import { AnalyticsConsentBanner } from "@/components/consent/analytics-consent-banner";
 import { AuthProvider } from "@/lib/auth/auth-provider";
 import { ReferralCapture } from "@/components/referrals/referral-capture";
 import { Header } from "@/components/layout/header";
@@ -55,7 +56,8 @@ export default async function LocaleLayout(props: LocaleLayoutProps) {
               four auth flows. No UI. */}
           <ReferralCapture />
           <AnalyticsProvider>
-            <div className="grid-bg flex min-h-screen flex-col bg-[var(--bg)]">
+            {/* The consent banner sets the bottom padding while it is open. */}
+            <div className="grid-bg flex min-h-screen flex-col bg-[var(--bg)] pb-[var(--consent-banner-reserve,0px)]">
               <Header />
               <main id="main-content" className="flex-1 pt-[var(--header-h)]">
                 {children}
@@ -66,6 +68,7 @@ export default async function LocaleLayout(props: LocaleLayoutProps) {
                   ride along with the (platform)-only overlays. */}
               <ToastContainer />
             </div>
+            <AnalyticsConsentBanner />
           </AnalyticsProvider>
         </AuthProvider>
       </NextIntlClientProvider>

@@ -1,12 +1,14 @@
 /**
  * Google Analytics 4 wrapper.
  *
- * Loads the GA4 script tag only when NEXT_PUBLIC_GA4_MEASUREMENT_ID is set.
- * All tracking calls gracefully degrade to no-ops when the env var is missing.
+ * Loads the GA4 script tag only when NEXT_PUBLIC_GA4_MEASUREMENT_ID is set and
+ * the visitor has accepted analytics (`consent.ts`). All tracking calls
+ * gracefully degrade to no-ops otherwise.
  */
 
 /* global window, document */
 
+import { readConsent } from "./consent";
 import {
   hasAuthParams,
   stripAuthParams,
@@ -54,8 +56,15 @@ function isAvailable(): boolean {
   return (
     typeof window !== "undefined" &&
     GA4_ID.length > 0 &&
-    typeof window.gtag === "function"
+    typeof window.gtag === "function" &&
+    readConsent() === "granted"
   );
+}
+
+/** Google's documented opt-out switch: gtag.js sends nothing while it is true. */
+function setDisabled(disabled: boolean): void {
+  (window as unknown as Record<string, unknown>)[`ga-disable-${GA4_ID}`] =
+    disabled;
 }
 
 function injectGtagScript(): void {
@@ -94,7 +103,12 @@ function loadGtagOnceUrlIsClean(): void {
  * Safe to call multiple times — will only set up once.
  */
 export function initGA4(): void {
-  if (typeof window === "undefined" || GA4_ID.length === 0) return;
+  if (
+    typeof window === "undefined" ||
+    GA4_ID.length === 0 ||
+    readConsent() !== "granted"
+  )
+    return;
 
   if (ga4Configured) return;
   ga4Configured = true;
@@ -118,6 +132,22 @@ export function initGA4(): void {
   });
 
   loadGtagOnceUrlIsClean();
+}
+
+/** Turns GA4 on after the visitor accepts (again, if it was turned off). */
+export function enableGA4(): void {
+  if (typeof window === "undefined" || GA4_ID.length === 0) return;
+  setDisabled(false);
+  initGA4();
+}
+
+/**
+ * Turns GA4 off after the visitor declines. The caller then clears its
+ * cookies.
+ */
+export function disableGA4(): void {
+  if (typeof window === "undefined" || GA4_ID.length === 0) return;
+  setDisabled(true);
 }
 
 /**

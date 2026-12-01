@@ -23,7 +23,7 @@ See [SPEC.md](../docs/SPEC.md) for the full program specification and [ANCHOR-VS
 
 ## Architecture
 
-**20 instructions · 7 PDA types · 39 error variants · 18 events**
+**20 instructions · 7 PDA types · 40 error variants · 18 events**
 
 - **XP** — Soulbound Token-2022 (NonTransferable + PermanentDelegate), 0 decimals
 - **Credentials** — Metaplex Core NFTs, soulbound via PermanentFreezeDelegate, upgradeable attributes

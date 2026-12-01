@@ -93,8 +93,39 @@ const BLOCKED_IDENTIFIERS: &[&str] = &[
     "path",
 ];
 
+/// Part of a name that sets compiler message text. rustc prints an
+/// `on_unimplemented` label as written, so a line break in it would start a line
+/// of the learner's choosing in the compiler output. Matched inside a name too,
+/// for `rustc_on_unimplemented`.
+const BLOCKED_NAME_PART: &str = "on_unimplemented";
+
+/// The attribute that turns on unstable compiler features. The platform rustc
+/// is a development build and accepts it, and an unstable feature can build a
+/// blocked name from pieces. Blocked as `feature(` in code, which covers
+/// `#![feature(..)]` and `#![cfg_attr(.., feature(..))]`; a cfg check
+/// (`feature = ".."`) stays allowed.
+const BLOCKED_LIST_WORD: &str = "feature";
+
+/// Whether `code` holds `word` as a whole word with `(` after it, across
+/// whitespace (comments are already spaces).
+fn opens_list(code: &str, word: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices(word).any(|(at, _)| {
+        let after = &code[at + word.len()..];
+        !code[..at].chars().next_back().is_some_and(is_word)
+            && !after.chars().next().is_some_and(is_word)
+            && after.trim_start().starts_with('(')
+    })
+}
+
+/// Characters rustc's lexer reads as whitespace that `char::is_whitespace`
+/// does not: the left-to-right and right-to-left marks.
+const RUSTC_ONLY_WHITESPACE: [char; 2] = ['\u{200E}', '\u{200F}'];
+
 /// Copy of `source` with comments and string, byte and char literals replaced by
-/// a space, so the filter sees code and not prose. `None` if a comment or literal
+/// a space, so the filter sees code and not prose. Whitespace that only rustc
+/// counts as whitespace becomes a space too, so it can't split a name the
+/// filter matches. `None` if a comment or literal
 /// never closes: rustc would reject that anyway, and the filter can't tell what's
 /// code after it.
 fn code_only(source: &str) -> Option<String> {
@@ -119,6 +150,9 @@ fn code_only(source: &str) -> Option<String> {
             out.push(' ');
         } else if c == '\'' {
             i = skip_char_or_lifetime(&chars, i, &mut out)?;
+        } else if RUSTC_ONLY_WHITESPACE.contains(&c) {
+            out.push(' ');
+            i += 1;
         } else if c.is_alphanumeric() || c == '_' {
             let start = i;
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
@@ -356,9 +390,24 @@ impl BuildService {
                 )));
             }
 
-            let identifier = code
-                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .find(|word| BLOCKED_IDENTIFIERS.contains(word));
+            if opens_list(&code, BLOCKED_LIST_WORD) {
+                return Err(AppError::InvalidRequest(format!(
+                    "Blocked attribute '{BLOCKED_LIST_WORD}(...)' found in {file}. \
+                     Unstable compiler features are not supported here. \
+                     If it's your own function, rename it."
+                )));
+            }
+
+            let words = || code.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+            if let Some(name) = words().find(|word| word.contains(BLOCKED_NAME_PART)) {
+                return Err(AppError::InvalidRequest(format!(
+                    "Blocked name '{name}' found in {file}. \
+                     Custom compiler messages are not supported here. \
+                     If it's your own name, rename it."
+                )));
+            }
+
+            let identifier = words().find(|word| BLOCKED_IDENTIFIERS.contains(word));
             if let Some(identifier) = identifier {
                 return Err(AppError::InvalidRequest(format!(
                     "Blocked name '{identifier}' found in {file}. \
@@ -509,6 +558,7 @@ impl BuildService {
                     &stderr_task.await.unwrap_or_default(),
                     &[&build_dir_str, resolved_dir_str.unwrap_or_default()],
                     files,
+                    status.success(),
                 )
                 .await;
                 // Trust the compiler's exit status AND require the artifact — never
@@ -800,6 +850,74 @@ mod tests {
     }
 
     #[test]
+    fn compiler_message_attributes_are_blocked_however_they_are_spelled() {
+        for source in [
+            r#"#[diagnostic::on_unimplemented(label = "x")] pub trait T {}"#,
+            r#"# [ diagnostic :: on_unimplemented ( label = "x" ) ] pub trait T {}"#,
+            r#"#[cfg_attr(all(), diagnostic::on_unimplemented(label = "x"))] pub trait T {}"#,
+            r#"#[diagnostic::r#on_unimplemented(label = "x")] pub trait T {}"#,
+            r#"macro_rules! m { ($a:ident, $b:ident) => { #[$a::$b(label = "x")] pub trait T {} } } m!(diagnostic, on_unimplemented);"#,
+            r#"#![feature(rustc_attrs)] #[rustc_on_unimplemented(label = "x")] pub trait T {}"#,
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    // rustc prints an `on_unimplemented` label as written, so a line break in it
+    // starts a line of the learner's choosing at column 0. Both fixtures were
+    // built with the real toolchain.
+    #[test]
+    fn the_label_line_break_fixtures_are_refused_before_the_build() {
+        for source in [
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/diagnostics/label_forged_header/lib.rs"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/diagnostics/label_fake_rows/lib.rs"
+            )),
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    #[test]
+    fn unstable_feature_gates_are_blocked_however_they_are_spelled() {
+        for source in [
+            "#![feature(rustc_attrs)]\npub fn f() {}",
+            "#! [ feature ( rustc_attrs ) ]",
+            "#![cfg_attr(all(), feature(rustc_attrs))]",
+            "#![feature /* gap */ (rustc_attrs)]",
+            "#![r#feature(rustc_attrs)]",
+            r#"#![feature(macro_metavar_expr_concat)]
+macro_rules! m { ($a:ident, $b:ident) => { const F: &str = ${concat($a, $b)}!("/etc/hostname"); } }
+m!(inc, lude_str);"#,
+            r#"#![feature(macro_metavar_expr_concat)]
+macro_rules! m { ($a:ident, $b:ident) => { #[diagnostic::${concat($a, $b)}(label = "x")] pub trait T {} } }
+m!(on_, unimplemented);"#,
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    // rustc's lexer counts U+200E and U+200F as whitespace; char::is_whitespace
+    // does not.
+    #[test]
+    fn rustc_only_whitespace_does_not_split_a_blocked_name() {
+        for gap in ['\u{200E}', '\u{200F}'] {
+            for source in [
+                format!("#![feature{gap}(rustc_attrs)]"),
+                format!("#![feature{gap}{gap}(macro_metavar_expr_concat)]"),
+                format!("use std{gap}::process::Command;"),
+                format!("use std::{gap}fs::read;"),
+            ] {
+                assert!(is_blocked(&source), "should block: {source:?}");
+            }
+        }
+    }
+
+    #[test]
     fn module_path_attributes_are_blocked() {
         for source in [
             r#"#[path = "/etc/hostname"] mod m;"#,
@@ -841,6 +959,10 @@ mod tests {
             r#"const NOTE: &str = "include this env! macro, path = x";"#,
             r##"const NOTE: &str = r#"include the file"#;"##,
             "let environment = 1; let include_fee = 2; let env_name = 3; let path_len = 4;",
+            "// on_unimplemented is not used here\nstruct A;",
+            "#![cfg_attr(not(feature = \"std\"), no_std)]\n#[cfg(not(feature = \"no-entrypoint\"))] struct A;",
+            "let feature_flag = 1; let features = [0u8; 2]; // a feature(x) note",
+            r#"const S: &str = "diagnostic::on_unimplemented";"#,
             "fn f<'a>(x: &'a str) -> &'a str { x } const Q: char = '\\''; const N: u8 = b'x';",
         ] {
             assert!(!is_blocked(source), "should allow: {source}");

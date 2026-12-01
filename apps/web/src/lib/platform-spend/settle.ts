@@ -265,13 +265,11 @@ export async function settleRows(
     ) {
       events.push(
         spendSettledEvent({
-          signature: row.signature,
           action: row.action,
           status: outcome === "failed" ? "failed" : "confirmed",
           payerRole: asPayerRole(row.payer_role),
           ...amounts,
           courseId: row.course_id,
-          userId,
           cluster: row.cluster,
         })
       );

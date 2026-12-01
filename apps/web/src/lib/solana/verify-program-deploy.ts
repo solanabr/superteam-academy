@@ -39,19 +39,23 @@ export type DeployVerificationResult =
   | { ok: true }
   | { ok: false; reason: DeployVerificationFailure };
 
+/** A live upgradeable program's upgrade authority, or why there is none. */
+export type ProgramAuthorityResult =
+  | { ok: true; authority: PublicKey }
+  | { ok: false; reason: DeployVerificationFailure };
+
 /**
- * Verify on-chain that `programId` is a live, executable BPF Upgradeable
- * Loader program whose upgrade authority is `expectedAuthority`.
+ * Read on-chain the upgrade authority of `programId`, a live, executable BPF
+ * Upgradeable Loader program.
  *
  * Read-only: two `getAccountInfo` calls, no transactions. RPC/network errors
  * propagate to the caller (which should fail closed) — only definitive
  * on-chain answers produce an `{ ok: false }` result.
  */
-export async function verifyProgramDeployment(
+export async function readProgramAuthority(
   connection: Connection,
-  programId: PublicKey,
-  expectedAuthority: PublicKey
-): Promise<DeployVerificationResult> {
+  programId: PublicKey
+): Promise<ProgramAuthorityResult> {
   const programAccount = await connection.getAccountInfo(programId);
   if (!programAccount) return { ok: false, reason: "missing" };
   if (!programAccount.executable) {
@@ -111,9 +115,24 @@ export async function verifyProgramDeployment(
   const authority = new PublicKey(
     header.subarray(AUTHORITY_OFFSET, AUTHORITY_OFFSET + 32)
   );
-  if (!authority.equals(expectedAuthority)) {
-    return { ok: false, reason: "authority-mismatch" };
-  }
+  return { ok: true, authority };
+}
 
-  return { ok: true };
+/**
+ * Verify on-chain that `programId` is a live, executable BPF Upgradeable
+ * Loader program whose upgrade authority is `expectedAuthority`.
+ *
+ * Read-only, like `readProgramAuthority`. RPC/network errors propagate to the
+ * caller (which should fail closed).
+ */
+export async function verifyProgramDeployment(
+  connection: Connection,
+  programId: PublicKey,
+  expectedAuthority: PublicKey
+): Promise<DeployVerificationResult> {
+  const read = await readProgramAuthority(connection, programId);
+  if (!read.ok) return read;
+  return read.authority.equals(expectedAuthority)
+    ? { ok: true }
+    : { ok: false, reason: "authority-mismatch" };
 }

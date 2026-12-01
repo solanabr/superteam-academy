@@ -354,10 +354,7 @@ export function useOnChainEnroll({
           TX_TIMEOUT_MS,
           "Transaction confirmation"
         );
-        trackEvent("enrollment_onchain", {
-          courseId,
-          signature: onChainSignature,
-        });
+        trackEvent("enrollment_onchain", { courseId });
       } catch (err: unknown) {
         // The session can die BETWEEN the wallet read and the signature. That
         // is not a program error and must not be parsed as one — the learner

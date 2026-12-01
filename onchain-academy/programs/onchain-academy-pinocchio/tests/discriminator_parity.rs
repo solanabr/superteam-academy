@@ -171,11 +171,11 @@ fn event_discriminators() {
 fn error_codes_and_log_lines() {
     // Independent oracle for the IDL `errors` table: (variant, name, message).
     // Numbers are 6000 + ordinal; the log line is the fixed AnchorError format
-    // `@coral-xyz/anchor`'s `AnchorError.parse` consumes. All 39 variants,
-    // including the five added post-Anchor (StaleEnrollment/OldMinterRoleMissing
-    // /EnrollmentInProgress/CourseHasEnrollments/TwoStepAuthorityHandoff), are
-    // pinned verbatim here.
-    let table: [(P, &str, &str); 39] = [
+    // `@coral-xyz/anchor`'s `AnchorError.parse` consumes. All 40 variants,
+    // including the six added post-Anchor (StaleEnrollment/OldMinterRoleMissing
+    // /EnrollmentInProgress/CourseHasEnrollments/TwoStepAuthorityHandoff
+    // /MinterCapRequired), are pinned verbatim here.
+    let table: [(P, &str, &str); 40] = [
         (P::Unauthorized, "Unauthorized", "Unauthorized signer"),
         (P::CourseNotActive, "CourseNotActive", "Course not active"),
         (
@@ -350,6 +350,11 @@ fn error_codes_and_log_lines() {
             P::TwoStepAuthorityHandoff,
             "TwoStepAuthorityHandoff",
             "Authority changes require propose_authority and accept_authority",
+        ),
+        (
+            P::MinterCapRequired,
+            "MinterCapRequired",
+            "Minter caps must be greater than zero",
         ),
     ];
     for (i, (p, name, msg)) in table.into_iter().enumerate() {

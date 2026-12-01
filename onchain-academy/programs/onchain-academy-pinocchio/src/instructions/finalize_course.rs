@@ -1,7 +1,6 @@
 //! `finalize_course()` — backend-cosigned completion: requires every lesson
 //! bit set, stamps `completed_at`, mints a 50% completion bonus to the
-//! learner, and drips the creator reward within the bounded window
-//! `[min_completions, min_completions + 100)`.
+//! learner, and mints the course's flat creator reward to the creator.
 //! Accounts: config | course (mut) | enrollment (mut, course-match @ 6009) |
 //! learner | learner_token_account (mut, t22-owned @ 6000) |
 //! creator_token_account (mut, t22-owned @ 6000) | creator (== course.creator

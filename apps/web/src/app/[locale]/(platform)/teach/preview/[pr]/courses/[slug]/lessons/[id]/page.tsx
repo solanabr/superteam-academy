@@ -1,5 +1,7 @@
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { getClientIp } from "@/lib/rate-limit";
 import {
   getPreviewBundle,
   findPreviewCourse,
@@ -37,7 +39,7 @@ export default async function PreviewLessonPage({ params }: Props) {
   const prNumber = parsePrSegment(pr);
   if (prNumber === null) notFound();
 
-  const bundle = await getPreviewBundle(prNumber);
+  const bundle = await getPreviewBundle(prNumber, getClientIp(await headers()));
   // The course, and therefore every lesson in it, in the UI language when the
   // PR ships it — the lesson list, prev/next titles and the lesson body all
   // come from this one localized projection.

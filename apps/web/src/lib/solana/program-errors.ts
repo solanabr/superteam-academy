@@ -226,6 +226,11 @@ const ERROR_MAP: Record<number, ProgramErrorEntry> = {
     fallback:
       "Change the authority with propose_authority, then accept_authority.",
   },
+  6039: {
+    name: "MinterCapRequired",
+    i18nKey: "minterCapRequired",
+    fallback: "A minter needs a per-call cap and a lifetime cap above zero.",
+  },
 };
 
 // Reverse lookup: error name → entry

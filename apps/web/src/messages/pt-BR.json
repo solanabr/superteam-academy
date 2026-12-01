@@ -1090,6 +1090,7 @@
     "enrollmentInProgress": "Uma matrícula com aulas concluídas não pode ser encerrada.",
     "courseHasEnrollments": "Um curso em que alguém já se matriculou não pode ser encerrado.",
     "twoStepAuthorityHandoff": "Altere a autoridade com propose_authority e depois accept_authority.",
+    "minterCapRequired": "Um minter precisa de limite por chamada e limite total maiores que zero.",
     "unknown": "Transação falhou. Tente novamente."
   },
   "community": {
@@ -1928,5 +1929,15 @@
     "reauthActionGoogle": "Entrar com Google",
     "reauthActionGitHub": "Entrar com GitHub",
     "reauthStarting": "Redirecionando…"
+  },
+  "consent": {
+    "title": "Cookies de análise",
+    "body": "Usamos PostHog e Google Analytics para entender como o site é usado e melhorá-lo. Eles só são ativados se você aceitar, e você pode mudar sua escolha a qualquer momento em \"Cookies e análise\".",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "privacy": "Política de privacidade",
+    "footerLink": "Cookies e análise",
+    "settingsMeta": "Se o PostHog e o Google Analytics podem funcionar neste navegador.",
+    "settingsButton": "Mudar escolha"
   }
 }

@@ -5,6 +5,7 @@ import type { L10nBundle } from "@/lib/content/compile/l10n";
 import { localizeCourseView } from "@/lib/content/localize";
 import { projectCourse } from "@/lib/content/project";
 import type { CourseDoc, LessonDoc } from "@/lib/content/types";
+import { isRateLimited } from "@/lib/rate-limit";
 import { compilePrPreview, type PrHead } from "./preview-compile";
 
 /**
@@ -62,14 +63,68 @@ function evict(): void {
   }
 }
 
+/**
+ * One per-client bucket for every path that starts a compile: the preview
+ * POST, the preview pages and the image route. Each compile downloads and
+ * expands a repo tarball.
+ */
+export const COMPILE_LIMIT = { maxTokens: 12, refillIntervalMs: 60_000 };
+
+export class PreviewThrottledError extends Error {
+  constructor() {
+    super("too many preview compiles");
+    this.name = "PreviewThrottledError";
+  }
+}
+
+/**
+ * Misses still waiting on the limiter, by PR. Requests that arrive together
+ * share the first one's check, so a page's parallel image loads spend one
+ * token, not one each. A throttled waiter isn't written to `cache` and evicts
+ * nothing.
+ */
+const starting = new Map<
+  number,
+  { clientIp: string; value: Promise<PreviewBundle> }
+>();
+
 export async function getPreviewBundle(
-  prNumber: number
+  prNumber: number,
+  clientIp: string
 ): Promise<PreviewBundle> {
   evict();
 
   const hit = cache.get(prNumber);
   if (hit) return hit.value;
 
+  const waiting = starting.get(prNumber);
+  if (waiting) {
+    return waiting.value.catch((e: unknown) => {
+      // Another client's bucket was empty; this client may still have tokens.
+      if (e instanceof PreviewThrottledError && waiting.clientIp !== clientIp) {
+        return getPreviewBundle(prNumber, clientIp);
+      }
+      throw e;
+    });
+  }
+
+  // A miss starts a compile. A failed compile is not cached, so without this
+  // every request for an unknown PR would also reach GitHub.
+  const value = isRateLimited(
+    "teach-preview-compile",
+    clientIp,
+    COMPILE_LIMIT
+  ).then((limited) => {
+    if (limited) throw new PreviewThrottledError();
+    return startCompile(prNumber);
+  });
+  starting.set(prNumber, { clientIp, value });
+  const done = () => starting.delete(prNumber);
+  value.then(done, done);
+  return value;
+}
+
+function startCompile(prNumber: number): Promise<PreviewBundle> {
   // Cache the PROMISE, not the result: two concurrent page loads for the same
   // PR then share one compile instead of racing two tarball downloads.
   const value = compilePrPreview(prNumber).then((r) => ({

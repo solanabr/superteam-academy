@@ -1,0 +1,12 @@
+   Compiling academy-program v0.1.0 (/private/tmp/academy-builds/00000000-0000-4000-8000-000000000024)
+error[E0425]: cannot find function `pong` in this scope
+ --> src/lib.rs:9:5
+  |
+4 | pub fn ping() -> u64 {
+  | -------------------- similarly named function `ping` defined here
+...
+9 |     pong()
+  |     ^^^^ help: a function with a similar name exists: `ping`
+
+For more information about this error, try `rustc --explain E0425`.
+error: could not compile `academy-program` (lib) due to 1 previous error

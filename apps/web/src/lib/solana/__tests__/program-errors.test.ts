@@ -11,7 +11,7 @@ const locales = { en, "pt-BR": ptBR, es } as const;
 /** Format a custom program error string the way RPC simulation surfaces it. */
 const hex = (code: number) => `custom program error: 0x${code.toString(16)}`;
 
-describe("parseProgramError — newly added codes (6031–6038)", () => {
+describe("parseProgramError — newly added codes (6031–6039)", () => {
   const added: [number, string, string][] = [
     [6031, "MintingPaused", "mintingPaused"],
     [6032, "WrongXpMint", "wrongXpMint"],
@@ -21,6 +21,7 @@ describe("parseProgramError — newly added codes (6031–6038)", () => {
     [6036, "EnrollmentInProgress", "enrollmentInProgress"],
     [6037, "CourseHasEnrollments", "courseHasEnrollments"],
     [6038, "TwoStepAuthorityHandoff", "twoStepAuthorityHandoff"],
+    [6039, "MinterCapRequired", "minterCapRequired"],
   ];
 
   it.each(added)("maps hex code for %i → %s", (code, name, i18nKey) => {
