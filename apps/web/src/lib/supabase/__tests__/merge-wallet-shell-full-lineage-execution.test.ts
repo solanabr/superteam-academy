@@ -27,6 +27,9 @@ import {
 import { buildFullLineage } from "./helpers/full-lineage";
 
 const MIGRATION = "20261112130000_merge_shell_profile_fks.sql";
+// Later migrations that replace the function carry this migration's moves, so
+// the lineage before it leaves them out too.
+const LATER_BODIES = ["20261201120000_lab_key_bindings.sql"];
 
 const SERVICE_ON = `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);`;
 const SERVICE_OFF = `SELECT set_config('request.jwt.claims', '', false);`;
@@ -84,6 +87,9 @@ const SHELL_ROWS: Record<string, string> = {
   "challenge_assists.user_id": `
     INSERT INTO public.challenge_assists (user_id, lesson_id, assists_used)
     VALUES ('${SHELL}', 'lesson-1', 1);`,
+  "deployed_program_claims.user_id": `
+    INSERT INTO public.deployed_program_claims (program_hash, course_id, lesson_id, user_id)
+    VALUES (repeat('a', 64), 'course-1', 'lesson-9', '${SHELL}');`,
   "deployed_programs.user_id": `
     INSERT INTO public.deployed_programs (user_id, course_id, lesson_id, program_id)
     VALUES ('${SHELL}', 'course-1', 'lesson-9', 'program-shell');`,
@@ -107,6 +113,8 @@ const SHELL_ROWS: Record<string, string> = {
   "flags.resolved_by": `
     INSERT INTO public.flags (reporter_id, thread_id, reason, status, resolved_by, resolved_at)
     VALUES ('${THIRD}', '${OTHER_THREAD}', 'other', 'resolved', '${SHELL}', now());`,
+  "lab_key_bindings.user_id": `
+    INSERT INTO public.lab_key_bindings (key_hash, user_id) VALUES (repeat('b', 64), '${SHELL}');`,
   "league_members.user_id": `
     INSERT INTO public.league_members (cohort_id, user_id, week_start, score)
     VALUES ('${COHORT}', '${SHELL}', date_trunc('week', current_date)::date, 10);`,
@@ -533,7 +541,7 @@ describe("before this migration", () => {
   let pg: PGlite;
 
   beforeAll(async () => {
-    pg = await buildFullLineage({ except: [MIGRATION] });
+    pg = await buildFullLineage({ except: [MIGRATION, ...LATER_BODIES] });
     await pg.exec(ACCOUNTS);
   }, 120_000);
 

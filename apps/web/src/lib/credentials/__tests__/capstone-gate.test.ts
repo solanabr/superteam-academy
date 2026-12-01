@@ -13,6 +13,7 @@ vi.mock("@/lib/solana/lab-server", () => ({
   getLabConnection: () => lab,
 }));
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Keypair, PublicKey, type AccountInfo } from "@solana/web3.js";
@@ -78,19 +79,44 @@ interface QueryResult<T> {
   error?: { message: string } | null;
 }
 
-// An admin client mock for the gate's two reads: the `deployed_programs` row
-// (`.select().eq().eq().eq().limit().maybeSingle()`) and the learner's
-// `profiles` row. Records the tables read and the eq() filters per table.
+/** The SHA-256 hex of a base58 address, as `record_lab_deploy` keys it. */
+function sha256(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+interface GateReads {
+  profile?: QueryResult<{ wallet_address: string | null }>;
+  claim?: QueryResult<{ user_id: string | null }>;
+  keys?: QueryResult<Array<{ key_hash: string }>>;
+}
+
+// An admin client mock for the gate's reads: the `deployed_programs` row and
+// the program's `deployed_program_claims` row
+// (`.select().eq()…maybeSingle()`), the learner's `profiles` row, and the
+// learner's `lab_key_bindings` rows (awaited as a list). Records the tables
+// read and the eq() filters per table.
 function adminClientWith(
   deploy: QueryResult<{ program_id: string }>,
-  profile: QueryResult<{ wallet_address: string | null }> = {
-    data: { wallet_address: linkedWallet.toBase58() },
-  }
+  {
+    profile = { data: { wallet_address: linkedWallet.toBase58() } },
+    claim = { data: { user_id: "user-1" } },
+    keys = { data: [] },
+  }: GateReads = {}
 ) {
   const eqCalls: Record<string, Array<[string, unknown]>> = {};
+  const results: Record<string, QueryResult<unknown>> = {
+    deployed_programs: deploy,
+    deployed_program_claims: claim,
+    profiles: profile,
+    lab_key_bindings: keys,
+  };
   const from = vi.fn((table: string) => {
-    const result: QueryResult<unknown> =
-      table === "deployed_programs" ? deploy : profile;
+    const result = results[table];
+    if (!result) throw new Error(`unexpected table ${table}`);
+    const answer = () => ({
+      data: result.data ?? null,
+      error: result.error ?? null,
+    });
     const chain = {
       select: () => chain,
       eq: (col: string, val: unknown) => {
@@ -98,10 +124,9 @@ function adminClientWith(
         return chain;
       },
       limit: () => chain,
-      maybeSingle: async () => ({
-        data: result.data ?? null,
-        error: result.error ?? null,
-      }),
+      maybeSingle: async () => answer(),
+      then: (resolve: (value: ReturnType<typeof answer>) => unknown) =>
+        Promise.resolve(answer()).then(resolve),
     };
     return chain;
   });
@@ -215,16 +240,77 @@ describe("checkCapstoneCredentialGate", () => {
       ["course_id", CAPSTONE_CREDENTIAL.courseId],
       ["lesson_id", CAPSTONE_CREDENTIAL.deployLessonId],
     ]);
+    expect(eqCalls.deployed_program_claims).toEqual([
+      ["program_hash", sha256(programId.toBase58())],
+      ["course_id", CAPSTONE_CREDENTIAL.courseId],
+      ["lesson_id", CAPSTONE_CREDENTIAL.deployLessonId],
+    ]);
     expect(eqCalls.profiles).toEqual([["id", "user-1"]]);
+    expect(eqCalls.lab_key_bindings).toEqual([["user_id", "user-1"]]);
     // The program is read on the lab connection, after its devnet check.
     expect(lab.getGenesisHash).toHaveBeenCalledTimes(1);
     expect(lab.getAccountInfo).toHaveBeenCalledTimes(2);
   });
 
-  it("stays closed when the deploy's upgrade authority is a lab key", async () => {
+  it("returns allowed when the deploy's upgrade authority is a lab key bound to the learner", async () => {
     setProgramAuthority(labKey);
-    const { client } = adminClientWith(deployRow);
+    const { client } = adminClientWith(deployRow, {
+      keys: { data: [{ key_hash: sha256(labKey.toBase58()) }] },
+    });
+    expect(await checkCapstone(client)).toEqual({ status: "allowed" });
+  });
+
+  it("returns allowed for a bound lab key when the learner has no linked wallet", async () => {
+    setProgramAuthority(labKey);
+    const { client } = adminClientWith(deployRow, {
+      profile: { data: { wallet_address: null } },
+      keys: { data: [{ key_hash: sha256(labKey.toBase58()) }] },
+    });
+    expect(await checkCapstone(client)).toEqual({ status: "allowed" });
+  });
+
+  it("stays closed when the deploy's upgrade authority is a lab key not bound to the learner", async () => {
+    setProgramAuthority(labKey);
+    const { client } = adminClientWith(deployRow, {
+      keys: {
+        data: [{ key_hash: sha256(Keypair.generate().publicKey.toBase58()) }],
+      },
+    });
     expect(await checkCapstone(client)).toEqual({ status: "deploy_required" });
+  });
+
+  it.each([
+    ["another account", { data: { user_id: "user-2" } }],
+    ["a deleted account", { data: { user_id: null } }],
+    ["no account", { data: null }],
+  ])(
+    "stays closed when the program's claim belongs to %s, without reading the chain",
+    async (_name, claim) => {
+      const { client } = adminClientWith(deployRow, {
+        claim,
+        keys: { data: [{ key_hash: sha256(labKey.toBase58()) }] },
+      });
+      expect(await checkCapstone(client)).toEqual({
+        status: "deploy_required",
+      });
+      expect(lab.getAccountInfo).not.toHaveBeenCalled();
+    }
+  );
+
+  it("fails closed (indeterminate) on a claim read error", async () => {
+    const { client } = adminClientWith(deployRow, {
+      claim: { data: null, error: { message: "db down" } },
+    });
+    expect(await checkCapstone(client)).toEqual({ status: "indeterminate" });
+    expect(lab.getAccountInfo).not.toHaveBeenCalled();
+  });
+
+  it("fails closed (indeterminate) on a lab key read error", async () => {
+    const { client } = adminClientWith(deployRow, {
+      keys: { data: null, error: { message: "db down" } },
+    });
+    expect(await checkCapstone(client)).toEqual({ status: "indeterminate" });
+    expect(lab.getAccountInfo).not.toHaveBeenCalled();
   });
 
   it("stays closed when the deploy has no upgrade authority", async () => {
@@ -253,9 +339,9 @@ describe("checkCapstoneCredentialGate", () => {
       { data: { wallet_address: "x" } },
     ],
   ])(
-    "stays closed with %s, without reading the chain",
+    "stays closed with %s and no bound lab key, without reading the chain",
     async (_name, profile) => {
-      const { client } = adminClientWith(deployRow, profile);
+      const { client } = adminClientWith(deployRow, { profile });
       expect(await checkCapstone(client)).toEqual({
         status: "deploy_required",
       });
@@ -281,8 +367,7 @@ describe("checkCapstoneCredentialGate", () => {
 
   it("fails closed (indeterminate) on a profile read error", async () => {
     const { client } = adminClientWith(deployRow, {
-      data: null,
-      error: { message: "db down" },
+      profile: { data: null, error: { message: "db down" } },
     });
     expect(await checkCapstone(client)).toEqual({ status: "indeterminate" });
     expect(lab.getAccountInfo).not.toHaveBeenCalled();
