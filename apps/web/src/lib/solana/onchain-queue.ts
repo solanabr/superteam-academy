@@ -22,6 +22,7 @@ import {
 import {
   BACKOFF_BASE_MS,
   DRAIN_LIMIT,
+  LONG_DEFERRAL_ATTEMPTS,
   MAX_RETRIES,
   groupByUser,
   selectDueRows,
@@ -461,7 +462,22 @@ async function drainRowsForUser(
             gate.status === "deploy_required" ||
             gate.status === "indeterminate"
           ) {
-            await deferForCapstoneGate(adminClient, row, courseId, gate.status);
+            // The claim above made this attempt number attempt_count + 1.
+            if ((row.attempt_count ?? 0) + 1 >= LONG_DEFERRAL_ATTEMPTS) {
+              await resolveExpiredCapstoneGate(
+                adminClient,
+                row,
+                courseId,
+                gate.status
+              );
+            } else {
+              await deferForCapstoneGate(
+                adminClient,
+                row,
+                courseId,
+                gate.status
+              );
+            }
             continue;
           }
 
@@ -1161,6 +1177,35 @@ async function deferForCapstoneGate(
     const message = err instanceof Error ? err.message : String(err);
     console.error(
       `[onchain-queue] ${courseId}: failed to write capstone-gate-defer marker for row ${row.id}: ${message}`
+    );
+  }
+}
+
+// The capstone gate's last look. A capstone row still gated on its
+// LONG_DEFERRAL_ATTEMPTS-th attempt is resolved with a marker instead of
+// deferred again: the learner may never deploy, and nothing is lost, because
+// the completion page's mint button runs the same gate and mints once the
+// deploy counts. Log-and-swallow like the deferrals: a failed write leaves the
+// row for the next drain.
+async function resolveExpiredCapstoneGate(
+  adminClient: AdminClient,
+  row: PendingActionRow,
+  courseId: string,
+  reason: string
+): Promise<void> {
+  try {
+    const { error } = await adminClient
+      .from("pending_onchain_actions")
+      .update({
+        resolved_at: new Date().toISOString(),
+        last_error: `capstone-gate-expired:${reason}:${courseId}`,
+      })
+      .eq("id", row.id);
+    if (error) throw new Error(error.message);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[onchain-queue] ${courseId}: failed to resolve expired capstone-gate row ${row.id}: ${message}`
     );
   }
 }

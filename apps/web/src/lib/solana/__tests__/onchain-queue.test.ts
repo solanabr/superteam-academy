@@ -30,6 +30,7 @@ interface PendingRow {
   user_id?: string | null;
   failed_at?: string | null;
   last_attempt_at?: string | null;
+  attempt_count?: number | null;
   resolved_at?: string | null;
 }
 
@@ -892,6 +893,69 @@ describe("retryPendingOnchainActions — capstone credential gate (LX-E2)", () =
     expect(patch?.retry_count).toBeUndefined();
     expect(String(patch?.last_error)).toContain("capstone-gate-indeterminate");
     expect(h.getCourseById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["deploy_required", 31],
+    ["indeterminate", 31],
+    ["deploy_required", 40],
+  ] as const)(
+    "resolves a %s capstone row on its 32nd attempt or later (attempt_count %i before the claim) with a marker",
+    async (status, attempts) => {
+      h.rows = [
+        {
+          id: "r-cap-expired",
+          action_type: "certificate",
+          reference_id: "course-building-first-program",
+          retry_count: 0,
+          attempt_count: attempts,
+          payload: { courseId: "course-building-first-program" },
+        },
+      ];
+      h.fetchEnrollment.mockResolvedValue({
+        completed_at: 1,
+        credential_asset: null,
+      });
+      h.checkCapstoneCredentialGate.mockResolvedValue({ status });
+
+      await retryPendingOnchainActions(USER_ID);
+
+      const patch = patchFor("r-cap-expired");
+      expect(patch?.resolved_at).toBeDefined();
+      expect(patch?.retry_count).toBeUndefined();
+      expect(patch?.last_error).toBe(
+        `capstone-gate-expired:${status}:course-building-first-program`
+      );
+      expect(h.getCourseById).not.toHaveBeenCalled();
+    }
+  );
+
+  it("still defers a capstone row before its 32nd attempt", async () => {
+    h.rows = [
+      {
+        id: "r-cap-31st",
+        action_type: "certificate",
+        reference_id: "course-building-first-program",
+        retry_count: 0,
+        attempt_count: 30,
+        payload: { courseId: "course-building-first-program" },
+      },
+    ];
+    h.fetchEnrollment.mockResolvedValue({
+      completed_at: 1,
+      credential_asset: null,
+    });
+    h.checkCapstoneCredentialGate.mockResolvedValue({
+      status: "deploy_required",
+    });
+
+    await retryPendingOnchainActions(USER_ID);
+
+    const patch = patchFor("r-cap-31st");
+    expect(patch?.resolved_at).toBeUndefined();
+    expect(String(patch?.last_error)).toContain(
+      "capstone-gate-deploy_required"
+    );
   });
 
   it("proceeds past the gate to mint machinery once the deploy is verified", async () => {
