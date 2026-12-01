@@ -5,6 +5,7 @@ import type { L10nBundle } from "@/lib/content/compile/l10n";
 import { localizeCourseView } from "@/lib/content/localize";
 import { projectCourse } from "@/lib/content/project";
 import type { CourseDoc, LessonDoc } from "@/lib/content/types";
+import { isRateLimited } from "@/lib/rate-limit";
 import { compilePrPreview, type PrHead } from "./preview-compile";
 
 /**
@@ -62,13 +63,37 @@ function evict(): void {
   }
 }
 
+/**
+ * One per-client bucket for every path that starts a compile: the preview
+ * POST, the preview pages and the image route. Each compile downloads and
+ * expands a repo tarball.
+ */
+export const COMPILE_LIMIT = { maxTokens: 12, refillIntervalMs: 60_000 };
+
+export class PreviewThrottledError extends Error {
+  constructor() {
+    super("too many preview compiles");
+    this.name = "PreviewThrottledError";
+  }
+}
+
 export async function getPreviewBundle(
-  prNumber: number
+  prNumber: number,
+  clientIp: string
 ): Promise<PreviewBundle> {
   evict();
 
   const hit = cache.get(prNumber);
   if (hit) return hit.value;
+
+  // A miss starts a compile. A failed compile is not cached, so without this
+  // every request for an unknown PR would also reach GitHub.
+  if (await isRateLimited("teach-preview-compile", clientIp, COMPILE_LIMIT)) {
+    throw new PreviewThrottledError();
+  }
+  // A concurrent request may have started this compile while the limiter ran.
+  const raced = cache.get(prNumber);
+  if (raced) return raced.value;
 
   // Cache the PROMISE, not the result: two concurrent page loads for the same
   // PR then share one compile instead of racing two tarball downloads.
