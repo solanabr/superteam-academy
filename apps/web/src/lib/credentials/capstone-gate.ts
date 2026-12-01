@@ -3,7 +3,8 @@ import "server-only";
 import { getLabConnection } from "@/lib/solana/lab-server";
 import { parseWalletAddress } from "@/lib/solana/linked-wallet";
 import { isDevnetFailClosed } from "@/lib/solana/network";
-import { verifyProgramDeployment } from "@/lib/solana/verify-program-deploy";
+import { labRecordHash } from "@/lib/deploy/lab-binding";
+import { readProgramAuthority } from "@/lib/solana/verify-program-deploy";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { CAPSTONE_CREDENTIAL, isCapstoneCourse } from "./capstone-identity";
 
@@ -29,18 +30,20 @@ export {
 // authority. That deploy is the artifact the capstone credential attests, so
 // the credential for the capstone course is withheld until both hold:
 //
-//   1. a `deployed_programs` row exists for the capstone deploy lesson. The
-//      table has NO client INSERT/UPDATE RLS policy
+//   1. a `deployed_programs` row exists for the capstone deploy lesson, and the
+//      program's claim for that lesson names this learner. The table has NO
+//      client INSERT/UPDATE RLS policy
 //      (20260726121000_lockdown_deployed_programs_rls); its only write path is
-//      `/api/deploy/save`, which records the program a lab key deployed.
+//      `/api/deploy/save`, which records the program a lab key deployed through
+//      `record_lab_deploy` (20261201120000_lab_key_bindings).
 //   2. at check time that program is live and executable on devnet, and its
 //      upgrade authority is the learner's linked wallet
-//      (`profiles.wallet_address`).
+//      (`profiles.wallet_address`) or a lab key bound to this learner.
 //
-// The gate counts a deploy whose upgrade authority is the linked wallet. A
-// row alone does not open it: the row says which program to read, and the
-// chain says whose it is. The program is read through the lab's server
-// connection, after the same devnet genesis check the save route makes.
+// A row alone does not open the gate: the row says which program to read, and
+// the chain says whose it is. A lab key and a program each count for one
+// account (`lib/deploy/lab-binding`). The program is read through the lab's
+// server connection, after the same devnet genesis check the save route makes.
 //
 // Identity is an app-side constant for launch (see `./capstone-identity`); a
 // content-schema flag comes later. Those values MUST match what the deploy
@@ -62,10 +65,12 @@ export type CapstoneGateResult =
   // The course is not the capstone — the deploy gate does not apply; issue as usual.
   | { status: "not_capstone" }
   // Capstone course AND the recorded deploy's upgrade authority is the
-  // learner's linked wallet — the credential may issue.
+  // learner's linked wallet or a lab key bound to the learner — the credential
+  // may issue.
   | { status: "allowed" }
-  // Capstone course but no such deploy: no row, no linked wallet, or a program
-  // whose upgrade authority is not the linked wallet — withhold (fail-closed).
+  // Capstone course but no such deploy: no row, a program claimed by another
+  // account, or a program whose upgrade authority is neither the linked wallet
+  // nor a lab key bound to the learner — withhold (fail-closed).
   | { status: "deploy_required" }
   // Capstone course but the deploy could not be checked: a database or RPC
   // read failed, or the lab RPC is not on devnet — withhold (fail-closed).
@@ -77,8 +82,9 @@ export type CapstoneGateResult =
  * Fail-closed by construction: a non-capstone course always returns
  * `not_capstone`; the capstone course returns `allowed` ONLY when the
  * `deployed_programs` row for the capstone deploy lesson names a program that
- * is, right now, live on devnet with the learner's linked wallet as its
- * upgrade authority. Every read that fails returns `indeterminate` (never
+ * the learner holds the claim for and that is, right now, live on devnet with
+ * the learner's linked wallet or a lab key bound to the learner as its upgrade
+ * authority. Every read that fails returns `indeterminate` (never
  * `allowed`), so a database or RPC error can never open the gate — callers
  * defer/deny on both `deploy_required` and `indeterminate`.
  */
@@ -103,8 +109,21 @@ export async function checkCapstoneCredentialGate(
   const programId = parseWalletAddress(data.program_id);
   if (!programId) return { status: "deploy_required" };
 
-  // The wallet the deploy must belong to: the learner's linked wallet, read
-  // for this user id and never taken from a request.
+  // The program counts for one account in this lesson: its claim must name
+  // this learner.
+  const { data: claim, error: claimError } = await adminClient
+    .from("deployed_program_claims")
+    .select("user_id")
+    .eq("program_hash", labRecordHash(data.program_id))
+    .eq("course_id", CAPSTONE_CREDENTIAL.courseId)
+    .eq("lesson_id", CAPSTONE_CREDENTIAL.deployLessonId)
+    .maybeSingle();
+  if (claimError) return { status: "indeterminate" };
+  if (claim?.user_id !== userId) return { status: "deploy_required" };
+
+  // The keys the deploy may belong to: the learner's linked wallet and the lab
+  // keys bound to this user id. Both are read for this user id and never taken
+  // from a request.
   const { data: profile, error: profileError } = await adminClient
     .from("profiles")
     .select("wallet_address")
@@ -112,7 +131,16 @@ export async function checkCapstoneCredentialGate(
     .maybeSingle();
   if (profileError) return { status: "indeterminate" };
   const linkedWallet = parseWalletAddress(profile?.wallet_address);
-  if (!linkedWallet) return { status: "deploy_required" };
+
+  const { data: keys, error: keysError } = await adminClient
+    .from("lab_key_bindings")
+    .select("key_hash")
+    .eq("user_id", userId);
+  if (keysError) return { status: "indeterminate" };
+  const boundKeys = new Set((keys ?? []).map((key) => key.key_hash));
+  if (!linkedWallet && boundKeys.size === 0) {
+    return { status: "deploy_required" };
+  }
 
   try {
     // The lab connection, never the Academy one: the program is on devnet,
@@ -122,14 +150,12 @@ export async function checkCapstoneCredentialGate(
     if (!(await isDevnetFailClosed(() => connection.getGenesisHash()))) {
       return { status: "indeterminate" };
     }
-    const verification = await verifyProgramDeployment(
-      connection,
-      programId,
-      linkedWallet
-    );
-    return verification.ok
-      ? { status: "allowed" }
-      : { status: "deploy_required" };
+    const read = await readProgramAuthority(connection, programId);
+    if (!read.ok) return { status: "deploy_required" };
+    const owned =
+      (linkedWallet !== null && read.authority.equals(linkedWallet)) ||
+      boundKeys.has(labRecordHash(read.authority.toBase58()));
+    return owned ? { status: "allowed" } : { status: "deploy_required" };
   } catch {
     // The genesis hash or the program could not be read. Not an answer.
     return { status: "indeterminate" };

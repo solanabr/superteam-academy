@@ -6,6 +6,7 @@ import {
   learnerDeployBlockFromEnv,
   type LearnerDeployBlock,
 } from "@/lib/deploy/learner-deploy";
+import { isLabDeployOutcome } from "@/lib/deploy/lab-binding";
 import { verifyLabDeployProof } from "@/lib/deploy/lab-deploy-proof";
 import { getLabConnection } from "@/lib/solana/lab-server";
 import { isDevnetFailClosed } from "@/lib/solana/network";
@@ -40,6 +41,15 @@ export const dynamic = "force-dynamic";
 // missing/non-executable/wrong-authority would hand probers a free oracle
 // over arbitrary program ids (#560 / LX-E1).
 const VERIFICATION_FAILED = "Program verification failed";
+
+// A lab key counts for one account, and a program for one account in a
+// lesson. Only the key holder reaches these answers: the proof is checked
+// first.
+const BOUND_ELSEWHERE = {
+  key_bound_elsewhere: "This lab key belongs to another account.",
+  program_claimed_elsewhere:
+    "This program is already recorded for another account.",
+} as const;
 
 // The client POSTs immediately after its own RPC confirms the deploy tx, but
 // the server reads through a DIFFERENT lab RPC node — at "confirmed" commitment
@@ -256,25 +266,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: VERIFICATION_FAILED }, { status: 400 });
     }
 
-    // Upsert — if user re-deploys to the same lesson, update the program_id.
+    // One transaction binds the lab key to this account, claims the program
+    // for this lesson and upserts the deployed_programs row (a redeploy to the
+    // same lesson replaces the program). Service-role client on purpose:
+    // deployed_programs has NO client INSERT/UPDATE policies
+    // (20260726121000_lockdown_deployed_programs_rls), so this verified route is
+    // the only write path — a direct devtools insert can't bypass the on-chain
+    // check above.
     const adminClient = createAdminClient();
-    // Service-role client on purpose: deployed_programs has NO client
-    // INSERT/UPDATE policies (20260726121000_lockdown_deployed_programs_rls),
-    // so this verified route is the only write path — a direct devtools
-    // insert can't bypass the on-chain check above.
-    const { error } = await adminClient.from("deployed_programs").upsert(
+    const { data: outcome, error: rpcError } = await adminClient.rpc(
+      "record_lab_deploy",
       {
-        user_id: user.id,
-        course_id: body.courseId,
-        lesson_id: body.lessonId,
-        program_id: body.programId,
-        network: "devnet",
-        deployed_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id,course_id,lesson_id" }
+        p_user_id: user.id,
+        p_course_id: body.courseId,
+        p_lesson_id: body.lessonId,
+        p_program_id: body.programId,
+        p_lab_key: labPublicKey.toBase58(),
+      }
     );
 
-    if (error) {
+    if (rpcError || !isLabDeployOutcome(outcome)) {
       // The verified deploy could not be recorded — the capstone credential
       // gate reads this exact row, so a swallowed write here is the #725
       // failure mode itself. Loud and structured.
@@ -286,12 +297,29 @@ export async function POST(request: NextRequest) {
           courseId: body.courseId,
           lessonId: body.lessonId,
           programId: body.programId,
-          error: error.message,
+          error: rpcError?.message ?? `unexpected outcome: ${String(outcome)}`,
         },
       });
       return NextResponse.json(
         { error: "Failed to save deployment" },
         { status: 500 }
+      );
+    }
+
+    if (outcome !== "saved") {
+      logEvent({
+        event: "deploy-save.rejected",
+        context: {
+          reason: outcome,
+          userId: user.id,
+          courseId: body.courseId,
+          lessonId: body.lessonId,
+          programId: body.programId,
+        },
+      });
+      return NextResponse.json(
+        { error: BOUND_ELSEWHERE[outcome], code: outcome },
+        { status: 409 }
       );
     }
 

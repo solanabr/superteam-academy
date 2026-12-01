@@ -19,7 +19,8 @@ const {
   rpc,
   academy,
   profilesRead,
-  upsert,
+  recordDeploy,
+  adminFrom,
   userClientFrom,
   logEvent,
 } = vi.hoisted(() => ({
@@ -63,13 +64,19 @@ const {
   profilesRead: vi.fn<() => never>(() => {
     throw new Error("POST /api/deploy/save must not read profiles");
   }),
-  upsert:
+  // The one write: record_lab_deploy binds the key, claims the program and
+  // upserts deployed_programs in one transaction.
+  recordDeploy:
     vi.fn<
       (
-        row: unknown,
-        opts: unknown
-      ) => Promise<{ error: { message: string } | null }>
+        fn: string,
+        args: Record<string, unknown>
+      ) => Promise<{ data: unknown; error: { message: string } | null }>
     >(),
+  // The route writes through the function only, never a table directly.
+  adminFrom: vi.fn<(table: string) => never>((table: string) => {
+    throw new Error(`POST /api/deploy/save must not touch ${table} directly`);
+  }),
   // Spy so tests can prove POST never touches a table through the
   // user-scoped client — deployed_programs is service_role-write-only
   // (20260726121000_lockdown_deployed_programs_rls), so a user-client write
@@ -90,7 +97,8 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) =>
-      table === "profiles" ? profilesRead() : { upsert },
+      table === "profiles" ? profilesRead() : adminFrom(table),
+    rpc: recordDeploy,
   }),
 }));
 vi.mock("@/lib/rate-limit", () => ({
@@ -245,7 +253,7 @@ beforeEach(() => {
   getGenesisHash.mockResolvedValue(DEVNET_GENESIS_HASH);
   getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
   isRateLimited.mockResolvedValue(false);
-  upsert.mockResolvedValue({ error: null });
+  recordDeploy.mockResolvedValue({ data: "saved", error: null });
   setAccounts({});
 });
 
@@ -263,7 +271,7 @@ describe("POST /api/deploy/save — in-lesson deploy off", () => {
       error: "Deploying from the lesson is turned off on this network.",
       reason,
     });
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
     expect(getAccountInfo).not.toHaveBeenCalled();
   }
 
@@ -307,7 +315,7 @@ describe("POST /api/deploy/save — in-lesson deploy off", () => {
     const res = await POST(req(validBody));
     expect(res.status).toBe(503);
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 });
 
@@ -326,9 +334,9 @@ describe("POST /api/deploy/save — Academy on mainnet, lab on devnet", () => {
     expect(res.status).toBe(200);
     expect(getGenesisHash).toHaveBeenCalledTimes(1);
     expect(getAccountInfo).toHaveBeenCalled();
-    expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ network: "devnet" }),
-      expect.anything()
+    expect(recordDeploy).toHaveBeenCalledWith(
+      "record_lab_deploy",
+      expect.objectContaining({ p_program_id: programId.toBase58() })
     );
   });
 
@@ -356,17 +364,14 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
     expect(getAccountInfo).toHaveBeenCalledTimes(2);
-    expect(upsert).toHaveBeenCalledTimes(1);
-    expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        user_id: "user-1",
-        course_id: "course-1",
-        lesson_id: "lesson-1",
-        program_id: programId.toBase58(),
-        network: "devnet",
-      }),
-      { onConflict: "user_id,course_id,lesson_id" }
-    );
+    expect(recordDeploy).toHaveBeenCalledTimes(1);
+    expect(recordDeploy).toHaveBeenCalledWith("record_lab_deploy", {
+      p_user_id: "user-1",
+      p_course_id: "course-1",
+      p_lesson_id: "lesson-1",
+      p_program_id: programId.toBase58(),
+      p_lab_key: labKey.publicKey.toBase58(),
+    });
   });
 
   it("rejects a non-executable account with the generic message", async () => {
@@ -383,7 +388,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("rejects when the upgrade authority is not the lab key that signed", async () => {
@@ -395,7 +400,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("rejects when the upgrade authority has been burned (None)", async () => {
@@ -414,7 +419,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("rejects an executable program owned by a non-upgradeable loader", async () => {
@@ -431,7 +436,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("rejects a program whose ProgramData pointer is not the canonical PDA", async () => {
@@ -450,7 +455,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("rejects a missing account after one propagation-lag retry", async () => {
@@ -467,7 +472,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     );
     // Two verification attempts: initial read + one retry.
     expect(getAccountInfo).toHaveBeenCalledTimes(2);
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("saves when the account only appears on the retry (RPC propagation lag)", async () => {
@@ -492,7 +497,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(res.status).toBe(200);
     // Attempt 1: program read (miss). Attempt 2: program + ProgramData reads.
     expect(getAccountInfo).toHaveBeenCalledTimes(3);
-    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(recordDeploy).toHaveBeenCalledTimes(1);
   });
 
   it("saves for a learner with no linked wallet, without reading the profile", async () => {
@@ -515,7 +520,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     );
     expect(isRateLimited).not.toHaveBeenCalled();
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("429s when rate limited, before any RPC read", async () => {
@@ -525,7 +530,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
 
     expect(res.status).toBe(429);
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("503s (fail closed, retryable) when the RPC is unreachable", async () => {
@@ -537,7 +542,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
     expect(((await res.json()) as { error: string }).error).toMatch(
       /try again/i
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("401s without a session", async () => {
@@ -547,7 +552,7 @@ describe("POST /api/deploy/save — on-chain verification (#560 / LX-E1)", () =>
 
     expect(res.status).toBe(401);
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 });
 
@@ -558,7 +563,7 @@ describe("POST /api/deploy/save — adversarial account layouts", () => {
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   }
 
   it("rejects a program account with truncated data (< 36 bytes)", async () => {
@@ -632,7 +637,7 @@ describe("POST /api/deploy/save — adversarial account layouts", () => {
     );
     expect(isRateLimited).not.toHaveBeenCalled();
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 });
 
@@ -668,7 +673,7 @@ describe("POST /api/deploy/save — rate limiting", () => {
     );
     expect(isRateLimited).toHaveBeenCalledTimes(1);
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("429s when only the per-IP limit trips, even for an unthrottled user", async () => {
@@ -683,7 +688,7 @@ describe("POST /api/deploy/save — rate limiting", () => {
     expect(((await res.json()) as { error: string }).error).toMatch(/network/i);
     expect(isRateLimited).toHaveBeenCalledTimes(2);
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 
   it("429s (denies) when the limiter store errors in fail-closed mode", async () => {
@@ -697,18 +702,18 @@ describe("POST /api/deploy/save — rate limiting", () => {
 
     expect(res.status).toBe(429);
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   });
 });
 
 describe("POST /api/deploy/save — service_role-only writes (RLS lockdown)", () => {
-  it("upserts through the admin (service_role) client, never the user-scoped client", async () => {
+  it("records through the admin (service_role) client, never the user-scoped client", async () => {
     setHappyChain();
 
     const res = await POST(req(validBody));
 
     expect(res.status).toBe(200);
-    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(recordDeploy).toHaveBeenCalledTimes(1);
     // deployed_programs has no client INSERT/UPDATE policies — a write
     // through the user-scoped client would bypass on-chain verification in
     // this suite and fail RLS in production.
@@ -822,9 +827,52 @@ describe("POST /api/deploy/save — observability logging (#725)", () => {
     );
   });
 
+  it.each([
+    ["key_bound_elsewhere", "This lab key belongs to another account."],
+    [
+      "program_claimed_elsewhere",
+      "This program is already recorded for another account.",
+    ],
+  ])("answers 409 when the record is %s", async (outcome, message) => {
+    setHappyChain();
+    recordDeploy.mockResolvedValue({ data: outcome, error: null });
+
+    const res = await POST(req(validBody));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: message, code: outcome });
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "deploy-save.rejected",
+        context: expect.objectContaining({ reason: outcome }),
+      })
+    );
+    expect(logEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: "deploy-save.saved" })
+    );
+  });
+
+  it("answers 500 when the record function returns an unknown outcome", async () => {
+    setHappyChain();
+    recordDeploy.mockResolvedValue({ data: "something-else", error: null });
+
+    const res = await POST(req(validBody));
+
+    expect(res.status).toBe(500);
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "deploy-save.write-failed",
+        level: "error",
+      })
+    );
+  });
+
   it("logs an error event when the verified row fails to write", async () => {
     setHappyChain();
-    upsert.mockResolvedValue({ error: { message: "insert failed" } });
+    recordDeploy.mockResolvedValue({
+      data: null,
+      error: { message: "insert failed" },
+    });
 
     const res = await POST(req(validBody));
 
@@ -866,7 +914,7 @@ describe("POST /api/deploy/save — observability logging (#725)", () => {
 // legitimate capstone credential. Pinned to the real capstone constants, so a
 // content rename that moves the gate also breaks this test.
 describe("POST /api/deploy/save — writes the keys the capstone gate reads (#721/#725)", () => {
-  it("upserts a row scoped to the capstone course + deploy lesson", async () => {
+  it("records a row scoped to the capstone course + deploy lesson", async () => {
     setHappyChain();
 
     const res = await POST(
@@ -879,14 +927,14 @@ describe("POST /api/deploy/save — writes the keys the capstone gate reads (#72
     );
 
     expect(res.status).toBe(200);
-    expect(upsert).toHaveBeenCalledWith(
+    expect(recordDeploy).toHaveBeenCalledWith(
+      "record_lab_deploy",
       expect.objectContaining({
-        user_id: "user-1",
-        course_id: CAPSTONE_CREDENTIAL.courseId,
-        lesson_id: CAPSTONE_CREDENTIAL.deployLessonId,
-        program_id: programId.toBase58(),
-      }),
-      { onConflict: "user_id,course_id,lesson_id" }
+        p_user_id: "user-1",
+        p_course_id: CAPSTONE_CREDENTIAL.courseId,
+        p_lesson_id: CAPSTONE_CREDENTIAL.deployLessonId,
+        p_program_id: programId.toBase58(),
+      })
     );
   });
 });
@@ -902,7 +950,7 @@ describe("POST /api/deploy/save — proof of the upgrade authority key", () => {
     expect(isRateLimited).not.toHaveBeenCalled();
     expect(getGenesisHash).not.toHaveBeenCalled();
     expect(getAccountInfo).not.toHaveBeenCalled();
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
   }
 
   function loggedReasons(): unknown[] {
@@ -918,7 +966,7 @@ describe("POST /api/deploy/save — proof of the upgrade authority key", () => {
   it("saves a deploy whose proof is signed by the upgrade authority key", async () => {
     const res = await POST(req(signedBody()));
     expect(res.status).toBe(200);
-    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(recordDeploy).toHaveBeenCalledTimes(1);
   });
 
   it.each(["labPublicKey", "signature", "timestamp"] as const)(
@@ -933,7 +981,7 @@ describe("POST /api/deploy/save — proof of the upgrade authority key", () => {
       );
       expect(isRateLimited).not.toHaveBeenCalled();
       expect(getAccountInfo).not.toHaveBeenCalled();
-      expect(upsert).not.toHaveBeenCalled();
+      expect(recordDeploy).not.toHaveBeenCalled();
     }
   );
 
@@ -966,7 +1014,7 @@ describe("POST /api/deploy/save — proof of the upgrade authority key", () => {
     expect(((await res.json()) as { error: string }).error).toBe(
       "Program verification failed"
     );
-    expect(upsert).not.toHaveBeenCalled();
+    expect(recordDeploy).not.toHaveBeenCalled();
     expect(loggedReasons()).toEqual(["verification:authority-mismatch"]);
   });
 
@@ -997,7 +1045,7 @@ describe("POST /api/deploy/save — proof of the upgrade authority key", () => {
     const captured = signedBody();
     // The owner's request saves.
     expect((await POST(req(captured))).status).toBe(200);
-    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(recordDeploy).toHaveBeenCalledTimes(1);
 
     // The same bytes sent from another signed-in account do not.
     vi.clearAllMocks();

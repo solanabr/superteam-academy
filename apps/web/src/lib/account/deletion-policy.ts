@@ -197,6 +197,26 @@ export const DELETION_POLICY: Record<string, TablePolicy> = {
     why: "Serves the on-chain credential's metadata, so the row stays and its Recipient becomes a neutral label. A copy pinned to permanent storage can't be changed, so new credentials name only the wallet.",
     columns: { data: "scrub" },
   },
+  lab_key_bindings: {
+    decision: "scrub",
+    why: "The key hash stays, so a deleted account's lab key can't count for another account. Without user_id it leads to no person.",
+    columns: {
+      key_hash: "keep",
+      user_id: "scrub",
+      bound_at: "keep",
+    },
+  },
+  deployed_program_claims: {
+    decision: "scrub",
+    why: "The program hash stays, so a deleted account's program can't count for another account. Without user_id it leads to no person.",
+    columns: {
+      program_hash: "keep",
+      course_id: "keep",
+      lesson_id: "keep",
+      user_id: "scrub",
+      claimed_at: "keep",
+    },
+  },
   deployed_programs: {
     decision: "delete",
     why: "Only read to gate a live learner's capstone; the program id leads to a wallet.",

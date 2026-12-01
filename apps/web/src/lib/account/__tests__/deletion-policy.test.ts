@@ -11,6 +11,7 @@ import {
   DELETION_STORAGE_BUCKETS,
 } from "@/lib/account/deletion-policy";
 import {
+  allMigrationFiles,
   buildFullLineage,
   readMigration,
 } from "@/lib/supabase/__tests__/helpers/full-lineage";
@@ -182,7 +183,16 @@ describe("deletion policy", () => {
   });
 
   it("delete_account_data mentions every table it deletes from or scrubs", () => {
-    const sql = readMigration("20261105130000_delete_account_data.sql");
+    // The latest migration that defines the function holds its live body.
+    const latest = allMigrationFiles()
+      .filter((file) =>
+        readMigration(file).includes(
+          "CREATE OR REPLACE FUNCTION public.delete_account_data("
+        )
+      )
+      .at(-1);
+    expect(latest).toBeDefined();
+    const sql = readMigration(latest!);
     for (const [table, policy] of Object.entries(DELETION_POLICY)) {
       if (policy.decision === "delete" || policy.decision === "scrub") {
         expect(sql, table).toContain(`public.${table}`);
