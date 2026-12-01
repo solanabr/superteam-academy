@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ImageOptimizerCache } from "next/dist/server/image-optimizer";
 import { imageConfigDefault } from "next/dist/shared/lib/image-config";
@@ -35,10 +37,6 @@ describe("image optimizer sources", () => {
   it.each([
     ["a course thumbnail", THUMBNAIL],
     ["a public/ file", "/cover.png"],
-    [
-      "a teach-preview image",
-      "/api/teach/preview/12/assets/courses%2Fx%2Fa.png",
-    ],
   ])("accepts %s", (_label, url) => {
     expect(check(url)).toBeUndefined();
   });
@@ -46,6 +44,15 @@ describe("image optimizer sources", () => {
   it.each([
     ["a thumbnail with a query string", `${THUMBNAIL}?v=1`],
     ["a public/ file with a query string", "/cover.png?v=1"],
+    ["a public/ file nobody renders", "/og-image.png"],
+    [
+      "a route that renders an image for any id",
+      "/en/certificates/any-id/opengraph-image-abc123",
+    ],
+    [
+      "a teach-preview image",
+      "/api/teach/preview/12/assets/courses%2Fx%2Fa.png",
+    ],
     ["another path on the blob store", `${CONTENT_BLOB_BASE_URL}/other/a.webp`],
     [
       "another Supabase project",
@@ -61,5 +68,22 @@ describe("image optimizer sources", () => {
   it("accepts one quality only", () => {
     expect(check(THUMBNAIL, "75")).toBeUndefined();
     expect(check(THUMBNAIL, "74")).toMatch(/"q" parameter \(quality\)/);
+  });
+
+  it("accepts every local raster image a next/image renders", () => {
+    const root = join(__dirname, "../..");
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx$/.test(f) && !f.includes("__tests__"))
+      .map((f) => readFileSync(join(root, f), "utf8"))
+      .filter((src) => src.includes('from "next/image"'));
+    const paths = files.flatMap((src) =>
+      [...src.matchAll(/"(\/[\w./-]+\.(?:png|jpe?g|webp|gif|avif))"/g)].map(
+        (m) => m[1]
+      )
+    );
+
+    expect(paths).toContain("/cover.png");
+    for (const path of new Set(paths))
+      expect(check(path), path).toBeUndefined();
   });
 });

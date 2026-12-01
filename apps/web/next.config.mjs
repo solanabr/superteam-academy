@@ -199,10 +199,16 @@ const nextConfig = {
     minimumCacheTTL: 2592000,
     // Each source URL, width, quality and format is its own transformation.
     // Only files we ship go through the optimizer, with no query string and
-    // one quality, so a caller can't mint new sources. Avatar hosts serve any
-    // number of URLs, so avatars render with `unoptimized`.
+    // one quality, so a caller can't mint new sources. A local pattern names
+    // files, not `/**`, because a dynamic route can render an image for any
+    // path. Avatar hosts serve any number of URLs, so avatars render with
+    // `unoptimized`. SVGs skip the optimizer on their own.
     qualities: [75],
-    localPatterns: [{ pathname: "/**", search: "" }],
+    localPatterns: [
+      "/cover.png",
+      "/ST-DARK-GREEN-HORIZONTAL.png",
+      "/ST-YELLOW-HORIZONTAL.png",
+    ].map((pathname) => ({ pathname, search: "" })),
     remotePatterns: [
       // Course thumbnails go through next/image.
       {
