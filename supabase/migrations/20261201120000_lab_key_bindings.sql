@@ -24,7 +24,10 @@
 -- Backfill: each existing deployed_programs row claims its program. Where two
 -- accounts hold the same program in a lesson, the earliest deploy keeps it.
 --
--- Idempotent: IF NOT EXISTS, ON CONFLICT DO NOTHING, CREATE OR REPLACE.
+-- Idempotent: IF NOT EXISTS, ON CONFLICT DO NOTHING, CREATE OR REPLACE. One
+-- transaction: the tables, the function and both replaced bodies land together.
+
+BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.lab_key_bindings (
   key_hash TEXT PRIMARY KEY CHECK (key_hash ~ '^[0-9a-f]{64}$'),
@@ -859,3 +862,5 @@ REVOKE EXECUTE ON FUNCTION
 GRANT EXECUTE ON FUNCTION
   public.merge_wallet_shell_account(UUID, UUID, TEXT)
   TO service_role;
+
+COMMIT;
