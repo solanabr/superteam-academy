@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { openConsentBanner } from "@/lib/analytics/consent";
 import { createClient } from "@/lib/supabase/client";
 import { EmailPreferences } from "./email-preferences";
 
@@ -15,6 +16,7 @@ interface PrivacyTabProps {
 
 export function PrivacyTab({ isPublic, onPublicChange }: PrivacyTabProps) {
   const t = useTranslations("settings");
+  const tConsent = useTranslations("consent");
 
   const [message, setMessage] = useState<{
     type: "success" | "error";
@@ -141,6 +143,16 @@ export function PrivacyTab({ isPublic, onPublicChange }: PrivacyTabProps) {
         </div>
 
         <EmailPreferences />
+
+        <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
+          <div>
+            <p className="set-row-name">{tConsent("footerLink")}</p>
+            <p className="set-row-meta">{tConsent("settingsMeta")}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={openConsentBanner}>
+            {tConsent("settingsButton")}
+          </Button>
+        </div>
 
         <div className="border-t border-border pt-4">
           <Button variant="outline" onClick={handleExportData}>

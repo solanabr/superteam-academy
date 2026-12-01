@@ -20,8 +20,21 @@
  * in events.ts.
  */
 
-import { initGA4, trackGA4Event, trackGA4PageView } from "./ga4";
 import {
+  clearTrackerStorage,
+  readConsent,
+  type ConsentChoice,
+} from "./consent";
+import {
+  disableGA4,
+  enableGA4,
+  initGA4,
+  trackGA4Event,
+  trackGA4PageView,
+} from "./ga4";
+import {
+  disablePostHog,
+  enablePostHog,
   initPostHog,
   trackPostHogEvent,
   identifyPostHogUser,
@@ -59,11 +72,33 @@ export {
 
 /**
  * Initialize all analytics providers.
- * Call this once when the application mounts on the client side.
+ * Call this once when the application mounts on the client side. Sentry starts
+ * always; GA4 and PostHog only when the visitor has accepted analytics.
  */
 export async function initAnalytics(): Promise<void> {
-  initGA4();
-  await Promise.all([initPostHog(), initSentry()]);
+  const sentry = initSentry();
+  if (readConsent() === "granted") {
+    initGA4();
+    await Promise.all([initPostHog(), sentry]);
+    return;
+  }
+  await sentry;
+}
+
+/**
+ * Applies a new consent choice on the current page: accepting turns GA4 and
+ * PostHog on; declining turns them off and deletes their cookies and storage.
+ * The cookie is written first (`writeConsent`).
+ */
+export async function applyConsent(choice: ConsentChoice): Promise<void> {
+  if (choice === "granted") {
+    enableGA4();
+    await enablePostHog();
+    return;
+  }
+  disableGA4();
+  disablePostHog();
+  clearTrackerStorage();
 }
 
 /**

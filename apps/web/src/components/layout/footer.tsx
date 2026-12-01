@@ -4,6 +4,7 @@ import { useTranslations, useLocale } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
 import { GithubLogo, XLogo, DiscordLogo } from "@phosphor-icons/react";
+import { ConsentSettingsLink } from "@/components/consent/consent-settings-link";
 
 export function Footer() {
   const t = useTranslations("footer");
@@ -87,6 +88,7 @@ export function Footer() {
               >
                 {t("roadmap")}
               </Link>
+              <ConsentSettingsLink className="inline-flex min-h-[44px] items-center px-3 text-text-3 transition-colors hover:text-text" />
             </nav>
 
             {/* Social icons */}

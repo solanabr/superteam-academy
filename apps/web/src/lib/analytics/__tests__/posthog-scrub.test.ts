@@ -139,6 +139,23 @@ describe("scrubPostHogEvent", () => {
     expect(out?.$set?.plan).toBe("x");
   });
 
+  it("drops transaction signatures, which resolve to a wallet", () => {
+    const out = scrubPostHogEvent(
+      event({
+        event: "enrollment_onchain",
+        properties: {
+          courseId: "c1",
+          signature: "5sig",
+          txSignature: "5sig",
+          tx_signature: "5sig",
+        },
+      })
+    );
+
+    expect(JSON.stringify(out)).not.toContain("5sig");
+    expect(out?.properties?.courseId).toBe("c1");
+  });
+
   it("leaves ordinary event payloads alone", () => {
     const properties = {
       lessonId: "l1",

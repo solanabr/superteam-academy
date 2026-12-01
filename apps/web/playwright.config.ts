@@ -26,6 +26,24 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     baseURL: APP_BASE_URL,
+    // Every spec starts with a stored analytics refusal, so the consent banner
+    // doesn't cover the controls a spec taps. consent-banner.spec.ts clears it
+    // to test the banner itself.
+    storageState: {
+      cookies: [
+        {
+          name: "stbr_consent",
+          value: "v1.denied",
+          domain: new URL(APP_BASE_URL).hostname,
+          path: "/",
+          expires: -1,
+          httpOnly: false,
+          secure: false,
+          sameSite: "Lax",
+        },
+      ],
+      origins: [],
+    },
     // The mock Supabase serves a per-run self-signed cert.
     ignoreHTTPSErrors: true,
     trace: "on-first-retry",
