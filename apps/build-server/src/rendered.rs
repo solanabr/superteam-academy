@@ -315,10 +315,7 @@ fn render_block<'a>(
             } else {
                 section
                     .and_then(|file| sources.line(file, number))
-                    .map(|text| {
-                        let text = text.replace('\t', "    ");
-                        format!("{}{text}", span_margin(shown, &text))
-                    })
+                    .map(|text| source_text(shown, &text.replace('\t', "    ")))
             };
             skip_marks = text.is_none();
             match text {
@@ -356,18 +353,39 @@ fn render_block<'a>(
     rows
 }
 
-/// The columns rustc draws a span over several lines in, ahead of the code on a
-/// source row (`/ `, `| `, or blanks): what precedes the submitted line in
-/// rustc's row, when it is made of drawing characters only.
-fn span_margin<'s>(shown: &'s str, source: &str) -> &'s str {
-    shown
-        .strip_suffix(source)
-        .filter(|margin| {
-            margin
-                .chars()
-                .all(|c| matches!(c, ' ' | '|' | '/' | '\\' | '_'))
-        })
-        .unwrap_or("")
+/// The text of a numbered source row: rustc's own row when the submitted
+/// `line` explains all of it, else the submitted line. rustc's row can add the
+/// columns that draw a span over several lines (`/ `, `| `, blanks) and can cut
+/// a long or deeply indented line with `...`; its underline marks follow that
+/// text, so it is kept when nothing in it is foreign to the line.
+fn source_text(shown: &str, line: &str) -> String {
+    let line = line.trim_end();
+    let shown = shown.trim_end();
+    let drawing = |c: char| matches!(c, ' ' | '|' | '/' | '\\' | '_');
+    let lead = shown.len() - shown.trim_start_matches(drawing).len();
+    if (0..=lead).any(|cut| explained(&shown[cut..], line)) {
+        shown.to_string()
+    } else {
+        line.to_string()
+    }
+}
+
+/// `body` is `line`, or a piece of it with `...` where rustc cut it.
+fn explained(body: &str, line: &str) -> bool {
+    let (cut_start, rest) = match body.strip_prefix("...") {
+        Some(rest) => (true, rest),
+        None => (false, body),
+    };
+    let (cut_end, piece) = match rest.strip_suffix("...") {
+        Some(piece) => (true, piece),
+        None => (false, rest),
+    };
+    match (cut_start, cut_end) {
+        (false, false) => piece == line,
+        (true, false) => !piece.is_empty() && line.ends_with(piece),
+        (false, true) => !piece.is_empty() && line.starts_with(piece),
+        (true, true) => !piece.is_empty() && line.contains(piece),
+    }
 }
 
 /// Cargo's and rustc's summary lines, kept only in their exact form.
@@ -515,6 +533,12 @@ mod tests {
             (
                 fixture!("similar_name", "stderr.txt"),
                 fixture!("similar_name", "lib.rs"),
+            ),
+            // rustc cuts the 40-space indent to `...` and draws its marks
+            // under the cut row.
+            (
+                fixture!("deep_indent", "stderr.txt"),
+                fixture!("deep_indent", "lib.rs"),
             ),
         ] {
             let exited_ok = !stderr.contains("could not compile");
@@ -764,6 +788,28 @@ mod tests {
         let text = render_output(stderr, &lib_only("x\n"), false);
         assert_shows(&text, &["1 | x\n", "  | ^ not found in this scope"]);
         assert_hides(&text, &["forged text"]);
+    }
+
+    #[test]
+    fn a_row_is_kept_only_when_the_submitted_line_explains_it() {
+        let line = "        let x = 1;";
+        for (shown, kept) in [
+            ("        let x = 1;", true),
+            ("/       let x = 1;", false),
+            ("/         let x = 1;", true),
+            ("...  let x = 1;", true),
+            ("        let x...", true),
+            ("...let x...", true),
+            ("...  let y = 1;", false),
+            ("x       let x = 1;", false),
+            ("...", false),
+        ] {
+            let text = source_text(shown, line);
+            assert_eq!(text == shown, kept, "{shown:?} gave {text:?}");
+            if !kept {
+                assert_eq!(text, line);
+            }
+        }
     }
 
     #[test]
