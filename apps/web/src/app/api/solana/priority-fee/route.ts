@@ -3,7 +3,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { createClient } from "@/lib/supabase/server";
-import { isRateLimited } from "@/lib/rate-limit";
+import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { getConnection } from "@/lib/solana/academy-program";
 import { estimatePriorityFee } from "@/lib/solana/priority-fee";
 import { logError } from "@/lib/logging";
@@ -13,9 +13,19 @@ import { ERROR_IDS } from "@/constants/errorIds";
 const MAX_ACCOUNTS = 16;
 
 /**
+ * Accounts are cheap to make, so a network gets its own limit. It clears a
+ * classroom behind one address: an estimate is asked for only on a click.
+ */
+const PER_NETWORK_LIMIT = {
+  maxTokens: 20,
+  refillIntervalMs: 60_000,
+  failClosed: true,
+};
+
+/**
  * A cap on the total across all users, so the number of accounts doesn't
- * scale the calls on the server key. The per-user limit is checked first, so
- * a user over their own limit spends nothing from this one.
+ * scale the calls on the server key. It is checked last, so a caller over
+ * their own or their network's limit spends nothing from it.
  */
 const ALL_USERS_LIMIT = {
   maxTokens: 60,
@@ -78,6 +88,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Too many requests. Please try again later." },
         { status: 429, headers: { "Retry-After": "600" } }
+      );
+    }
+    if (
+      await isRateLimited(
+        "solana:priority-fee:ip",
+        getClientIp(request.headers),
+        PER_NETWORK_LIMIT
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Too many requests from this network." },
+        { status: 429, headers: { "Retry-After": "60" } }
       );
     }
     if (await isRateLimited("solana:priority-fee", "all", ALL_USERS_LIMIT)) {

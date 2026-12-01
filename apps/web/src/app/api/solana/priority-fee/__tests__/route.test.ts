@@ -14,7 +14,10 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getClaims: h.getClaims } }),
 }));
-vi.mock("@/lib/rate-limit", () => ({ isRateLimited: h.isRateLimited }));
+vi.mock("@/lib/rate-limit", () => ({
+  isRateLimited: h.isRateLimited,
+  getClientIp: () => "203.0.113.7",
+}));
 vi.mock("@/lib/solana/academy-program", () => ({
   getConnection: () => ({ rpcEndpoint: "https://rpc.test" }),
 }));
@@ -56,12 +59,23 @@ describe("POST /api/solana/priority-fee", () => {
       { toBase58(): string }[],
     ];
     expect(keys.map((k) => k.toBase58())).toEqual(accounts);
-    expect(h.isRateLimited).toHaveBeenCalledWith(
+    // User, then network, then the total: a caller refused by a narrower
+    // limit never spends from a wider one.
+    expect(h.isRateLimited).toHaveBeenCalledTimes(3);
+    expect(h.isRateLimited).toHaveBeenNthCalledWith(
+      1,
       "solana:priority-fee",
       "user-1",
       expect.objectContaining({ failClosed: true })
     );
-    expect(h.isRateLimited).toHaveBeenCalledWith(
+    expect(h.isRateLimited).toHaveBeenNthCalledWith(
+      2,
+      "solana:priority-fee:ip",
+      "203.0.113.7",
+      expect.objectContaining({ failClosed: true })
+    );
+    expect(h.isRateLimited).toHaveBeenNthCalledWith(
+      3,
       "solana:priority-fee",
       "all",
       expect.objectContaining({ failClosed: true })
@@ -90,14 +104,34 @@ describe("POST /api/solana/priority-fee", () => {
     expect(h.estimate).not.toHaveBeenCalled();
   });
 
-  it("rate limits per user, before it spends from the total", async () => {
+  it("rate limits per user before any other limit", async () => {
     h.isRateLimited.mockResolvedValue(true);
 
     const res = await POST(post({ accounts }));
 
     expect(res.status).toBe(429);
     expect(h.estimate).not.toHaveBeenCalled();
-    expect(h.isRateLimited).toHaveBeenCalledTimes(1);
+    expect(h.isRateLimited).toHaveBeenCalledExactlyOnceWith(
+      "solana:priority-fee",
+      "user-1",
+      expect.anything()
+    );
+  });
+
+  it("limits each network, before it spends from the total", async () => {
+    h.isRateLimited.mockImplementation(
+      async (ns: string) => ns === "solana:priority-fee:ip"
+    );
+
+    const res = await POST(post({ accounts }));
+
+    expect(res.status).toBe(429);
+    expect(h.estimate).not.toHaveBeenCalled();
+    expect(h.isRateLimited).not.toHaveBeenCalledWith(
+      "solana:priority-fee",
+      "all",
+      expect.anything()
+    );
   });
 
   it("caps the total across users, whatever each user has left", async () => {
