@@ -61,6 +61,11 @@ describe("POST /api/solana/priority-fee", () => {
       "user-1",
       expect.objectContaining({ failClosed: true })
     );
+    expect(h.isRateLimited).toHaveBeenCalledWith(
+      "solana:priority-fee",
+      "all",
+      expect.objectContaining({ failClosed: true })
+    );
   });
 
   it("refuses without a session", async () => {
@@ -85,12 +90,25 @@ describe("POST /api/solana/priority-fee", () => {
     expect(h.estimate).not.toHaveBeenCalled();
   });
 
-  it("rate limits per user", async () => {
+  it("rate limits per user, before it spends from the total", async () => {
     h.isRateLimited.mockResolvedValue(true);
 
     const res = await POST(post({ accounts }));
 
     expect(res.status).toBe(429);
+    expect(h.estimate).not.toHaveBeenCalled();
+    expect(h.isRateLimited).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps the total across users, whatever each user has left", async () => {
+    h.isRateLimited.mockImplementation(
+      async (_ns: string, key: string) => key === "all"
+    );
+
+    const res = await POST(post({ accounts }));
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
     expect(h.estimate).not.toHaveBeenCalled();
   });
 });
