@@ -275,30 +275,28 @@ describe("instructions", () => {
     ).toThrow(/label/);
   });
 
-  it("register-minter refuses an unlimited per-call cap too, unless --allow-unlimited", () => {
+  it("register-minter refuses a zero per-call or lifetime cap", () => {
     const minter = Keypair.generate().publicKey;
     const params = {
       minter,
       label: "backend",
-      maxXpPerCall: 0n,
+      maxXpPerCall: 100n,
       maxTotalXp: 250_000n,
     };
-    expect(() => buildRegisterMinterIx(PROGRAM_ID, authority, params)).toThrow(
-      /--max-xp-per-call must be greater than 0.*--allow-unlimited/
-    );
-
+    expect(() =>
+      buildRegisterMinterIx(PROGRAM_ID, authority, {
+        ...params,
+        maxXpPerCall: 0n,
+      })
+    ).toThrow(/--max-xp-per-call must be greater than 0/);
     expect(() =>
       buildRegisterMinterIx(PROGRAM_ID, authority, {
         ...params,
         maxTotalXp: 0n,
-        allowUnlimited: true,
       })
-    ).toThrow(/--max-total-xp must be greater than 0.*never allowed/);
+    ).toThrow(/--max-total-xp must be greater than 0/);
 
-    const ix = buildRegisterMinterIx(PROGRAM_ID, authority, {
-      ...params,
-      allowUnlimited: true,
-    });
+    const ix = buildRegisterMinterIx(PROGRAM_ID, authority, params);
     const decoded = decodeIx(ix.data) as {
       data: {
         params: {
@@ -307,7 +305,7 @@ describe("instructions", () => {
         };
       };
     };
-    expect(decoded.data.params.max_xp_per_call.toString()).toBe("0");
+    expect(decoded.data.params.max_xp_per_call.toString()).toBe("100");
     expect(decoded.data.params.max_total_xp.toString()).toBe("250000");
   });
 });

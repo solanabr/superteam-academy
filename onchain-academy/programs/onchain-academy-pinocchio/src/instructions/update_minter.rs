@@ -13,7 +13,7 @@ use crate::errors::AcademyError;
 use crate::state::minter_role::MinterRoleOffsets;
 use crate::take_accounts;
 use crate::validation as v;
-use crate::{events, state};
+use crate::{events, require, state};
 
 pub fn process(accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     let mut cur = v::Cursor::new(data);
@@ -46,6 +46,10 @@ pub fn process(accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     }
 
     // -- handler -------------------------------------------------------------
+    require!(
+        max_xp_per_call > 0 && max_total_xp > 0,
+        AcademyError::MinterCapRequired
+    );
     {
         let mut d = minter_role.try_borrow_mut()?;
         off.set_max_xp_per_call(&mut d, max_xp_per_call);

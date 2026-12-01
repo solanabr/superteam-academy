@@ -180,7 +180,8 @@ field's offset is stable for the account's lifetime. `live` is the popcount
 of `active_lessons`. **Older layouts**: 192-byte (pre-`collection`) and
 224-byte (v1, `lesson_count: u8` + `min_completions_for_reward: u16`)
 accounts can still be freed by `close_course`; `create_course` only writes
-253-byte accounts.
+253-byte accounts, and every other instruction reads a Course only at exactly
+253 bytes (3003 otherwise).
 
 ### 4.3 Enrollment — 159 bytes, seeds `["enrollment", course_id, learner]`
 
@@ -208,16 +209,16 @@ recorded are 127 bytes (body only).
 
 Discriminator `[21,246,6,133,142,211,33,193]`.
 
-| Field             | Type   | Encoded size   | Notes                           |
-| ----------------- | ------ | -------------- | ------------------------------- |
-| minter            | Pubkey | 32             | authorized wallet/PDA           |
-| label             | String | 4 + n (n ≤ 32) | may be empty                    |
-| max_xp_per_call ▲ | u64    | 8              | 0 = unlimited                   |
-| total_xp_minted ▲ | u64    | 8              | lifetime counter                |
-| is_active ▲       | bool   | 1              |                                 |
-| created_at ▲      | i64    | 8              |                                 |
-| max_total_xp ▲    | u64    | 8              | lifetime ceiling; 0 = unlimited |
-| bump ▲            | u8     | 1              | canonical                       |
+| Field             | Type   | Encoded size   | Notes                          |
+| ----------------- | ------ | -------------- | ------------------------------ |
+| minter            | Pubkey | 32             | authorized wallet/PDA          |
+| label             | String | 4 + n (n ≤ 32) | may be empty                   |
+| max_xp_per_call ▲ | u64    | 8              | > 0 (6039); 0 = none (older)   |
+| total_xp_minted ▲ | u64    | 8              | lifetime counter               |
+| is_active ▲       | bool   | 1              |                                |
+| created_at ▲      | i64    | 8              |                                |
+| max_total_xp ▲    | u64    | 8              | lifetime; > 0 (6039); 0 = none |
+| bump ▲            | u8     | 1              | canonical                      |
 
 Setting `max_total_xp ≤ total_xp_minted` freezes the role without closing it.
 `max_total_xp` occupies the former reserved bytes; legacy accounts read 0.
@@ -294,7 +295,9 @@ Config PDA, MetadataPointer (authority = Config PDA, metadata = the mint
 itself), then `initialize_mint2` (decimals 0, mint authority = Config PDA, no
 freeze authority). Writes `Config { authority, backend_signer = authority,
 xp_mint, paused: false, course_nonce: 0 }` and `MinterRole { minter: authority, label:
-"backend", caps 0/0 (unlimited), active }`. Token metadata initialization is
+"backend", max_xp_per_call 5,000, max_total_xp 10,000,000, active }`
+(`BACKEND_MINTER_MAX_XP_PER_CALL`, `BACKEND_MINTER_MAX_TOTAL_XP`; `update_minter`
+changes them). Token metadata initialization is
 deferred to the client (Agave CPI-realloc restriction). **Events**: none.
 
 ### 5.2 `update_config` — `[29,158,252,191,10,83,219,99]`
@@ -534,8 +537,8 @@ Accounts: config (PDA) | minter_role (w, init at `["minter", minter]`, payer
 | system_program.
 
 **Effects**: the PDA is created before the authority check (account-order
-semantics); label ≤ 32 bytes (6021, empty allowed). Writes the role
-(counters 0, active). **Event**: `MinterRegistered`.
+semantics); label ≤ 32 bytes (6021, empty allowed); both caps > 0 (6039).
+Writes the role (counters 0, active). **Event**: `MinterRegistered`.
 
 ### 5.13 `revoke_minter` — `[33,91,131,167,62,37,38,105]`
 
@@ -554,9 +557,9 @@ authority).
 Accounts: config (PDA) | minter_role (w, PDA) | authority (s, `==
 config.authority` @ 6000).
 
-**Effects**: overwrites both caps unconditionally (setting `max_total_xp ≤
-total_xp_minted` freezes the role — the sanctioned soft-retire). **Event**:
-`MinterUpdated`.
+**Effects**: both caps > 0 (6039), then overwrites both caps (setting
+`max_total_xp ≤ total_xp_minted` freezes the role — the sanctioned
+soft-retire). **Event**: `MinterUpdated`.
 
 ### 5.15 `reward_xp` — `[144,187,117,238,89,118,224,145]`
 
@@ -622,18 +625,19 @@ plugins). Writes the AchievementType (supply 0, active). **Event**:
 **Effects**: kill-switch off (6031); achievement active (6022); role active
 (6018); if `max_supply > 0`, `current_supply < max_supply` (6023). XP-cap
 gate BEFORE any CPI (this path mints through the role's budget too):
-`xp_reward ≤ 5000` (6033), `total_xp_minted + xp_reward` checked (6010) and
-≤ `max_total_xp` when set (6020). `next_supply = current_supply + 1`
+`xp_reward ≤ 5000` (6033), `xp_reward ≤ max_xp_per_call` when set (6019),
+`total_xp_minted + xp_reward` checked (6010) and ≤ `max_total_xp` when set
+(6020). `next_supply = current_supply + 1`
 (checked, 6010). CPI mpl-core **CreateV2** (soulbound, owner = recipient,
 Attributes `{achievement_id, supply_number}`); if `xp_reward > 0`, recipient
 ATA bound to mint + recipient identity (6032/6000) and XP minted. Persists
 `current_supply = next_supply`, the role's `total_xp_minted`, and writes the
 receipt `{asset, awarded_at}`. **Event**: `AchievementAwarded`.
 
-Note: `max_xp_per_call` does NOT gate this path (only the absolute 5000
-ceiling and the lifetime cap do); `xp_reward` was validated > 0 at type
-creation, but a type-level reward could be 0 only if created before that
-rule — the `xp_reward > 0` branches keep that safe.
+Note: `xp_reward` was validated > 0 at type creation, but a type-level reward
+could be 0 only if created before that rule — the `xp_reward > 0` branches
+keep that safe. A cap of 0 can only be in a role written before caps were
+required, and it gates nothing.
 
 ### 5.18 `deactivate_achievement_type` — `[185,21,222,243,192,118,71,191]`
 
@@ -717,6 +721,7 @@ Program errors (`Custom(6000 + n)`):
 | 6035 | OldMinterRoleMissing       | Backend rotation requires the previous backend minter role account |
 | 6036 | EnrollmentInProgress       | Enrollment with completed lessons cannot be closed                 |
 | 6037 | CourseHasEnrollments       | Course with enrollments cannot be closed                           |
+| 6039 | MinterCapRequired          | Minter caps must be greater than zero                              |
 
 Framework-space errors surfaced by validation: 101
 InstructionFallbackNotFound, 102 InstructionDidNotDeserialize, 2000

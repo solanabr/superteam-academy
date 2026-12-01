@@ -1089,6 +1089,7 @@
     "oldMinterRoleMissing": "Backend rotation requires the previous backend minter role account.",
     "enrollmentInProgress": "An enrollment with completed lessons cannot be closed.",
     "courseHasEnrollments": "A course that anyone has enrolled in cannot be closed.",
+    "minterCapRequired": "A minter needs a per-call cap and a lifetime cap above zero.",
     "unknown": "Transaction failed. Please try again."
   },
   "community": {

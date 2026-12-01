@@ -56,6 +56,8 @@ pub enum AcademyError {
     OldMinterRoleMissing = 35,
     EnrollmentInProgress = 36,
     CourseHasEnrollments = 37,
+    // 6038 belongs to the two-step authority change.
+    MinterCapRequired = 39,
 }
 
 macro_rules! anchor_log {
@@ -199,17 +201,31 @@ const ACADEMY_LOGS: [&str; 38] = [
     ),
 ];
 
+/// Codes from 6039 on, indexed from this ordinal. 6038 belongs to another
+/// change, so they sit outside `ACADEMY_LOGS`, which stays contiguous.
+const LATER_LOGS_FROM: usize = 39;
+const LATER_LOGS: [&str; 1] = [anchor_log!(
+    "MinterCapRequired",
+    6039,
+    "Minter caps must be greater than zero"
+)];
+
 /// Logs the Anchor-format error line and returns the matching custom error.
 #[cold]
 pub fn academy(e: AcademyError) -> ProgramError {
-    sol_log(ACADEMY_LOGS[e as usize]);
+    sol_log(academy_log(e));
     ProgramError::Custom(6000 + e as u32)
 }
 
 /// The pre-baked log line for a variant (parity-tested against the Anchor
 /// crate's error name/number/message).
 pub fn academy_log(e: AcademyError) -> &'static str {
-    ACADEMY_LOGS[e as usize]
+    let ordinal = e as usize;
+    ACADEMY_LOGS
+        .get(ordinal)
+        .or_else(|| LATER_LOGS.get(ordinal.checked_sub(LATER_LOGS_FROM)?))
+        .copied()
+        .unwrap_or("AnchorError occurred.")
 }
 
 /// An Anchor framework error: (code, pre-baked log line).

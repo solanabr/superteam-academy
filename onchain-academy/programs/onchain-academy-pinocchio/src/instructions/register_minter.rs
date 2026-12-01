@@ -62,6 +62,10 @@ pub fn process(accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
 
     // -- handler ---------------------------------------------------------------
     require!(label.len() <= MAX_LABEL_LEN, AcademyError::LabelTooLong);
+    require!(
+        max_xp_per_call > 0 && max_total_xp > 0,
+        AcademyError::MinterCapRequired
+    );
 
     let now = v::now()?;
     {

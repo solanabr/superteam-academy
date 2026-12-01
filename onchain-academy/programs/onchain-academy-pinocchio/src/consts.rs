@@ -62,12 +62,14 @@ pub const ACHIEVEMENT_RECEIPT_SEED: &[u8] = b"achievement_receipt";
 
 // Limits (mirrors the Anchor crate's constants)
 pub const MAX_XP_PER_MINT: u64 = 5000;
+/// The backend minter's caps at `initialize`; `update_minter` changes them.
+pub const BACKEND_MINTER_MAX_XP_PER_CALL: u64 = MAX_XP_PER_MINT;
+pub const BACKEND_MINTER_MAX_TOTAL_XP: u64 = 10_000_000;
 pub const MAX_COURSE_ID_LEN: usize = 32;
 pub const MAX_LABEL_LEN: usize = 32;
 pub const MAX_ACHIEVEMENT_ID_LEN: usize = 32;
 pub const MAX_ACHIEVEMENT_NAME_LEN: usize = 64;
 pub const MAX_ACHIEVEMENT_URI_LEN: usize = 128;
-pub const CREATOR_REWARD_WINDOW: u32 = 100;
 pub const UNENROLL_COOLDOWN_SECS: i64 = 86_400;
 
 // Account sizes (allocation sizes; serialized content may be shorter)

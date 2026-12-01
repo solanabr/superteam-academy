@@ -256,8 +256,8 @@ fn minter_lifecycle() {
         &authority.pubkey(),
         &minter.pubkey(),
         "streaks-v2",
-        0,
-        0,
+        500,
+        10_000,
     );
     ctx.h.run_ok("re-register", &[ix], &authority, &[]);
 

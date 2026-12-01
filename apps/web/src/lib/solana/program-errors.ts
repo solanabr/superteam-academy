@@ -220,6 +220,11 @@ const ERROR_MAP: Record<number, ProgramErrorEntry> = {
     i18nKey: "courseHasEnrollments",
     fallback: "A course that anyone has enrolled in cannot be closed.",
   },
+  6039: {
+    name: "MinterCapRequired",
+    i18nKey: "minterCapRequired",
+    fallback: "A minter needs a per-call cap and a lifetime cap above zero.",
+  },
 };
 
 // Reverse lookup: error name → entry

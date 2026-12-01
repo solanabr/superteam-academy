@@ -1530,6 +1530,11 @@ export type OnchainAcademy = {
       name: "courseHasEnrollments";
       msg: "Course with enrollments cannot be closed";
     },
+    {
+      code: 6039;
+      name: "minterCapRequired";
+      msg: "Minter caps must be greater than zero";
+    },
   ];
   types: [
     {

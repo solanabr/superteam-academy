@@ -12,8 +12,7 @@
  *   rotate-backend    update_config(new_backend_signer), retiring the current
  *                     backend's ["minter", old] role.
  *   register-minter   register_minter with explicit caps (backend by default);
- *                     a 0 per-call cap needs --allow-unlimited; the lifetime
- *                     cap can never be 0.
+ *                     neither cap can be 0.
  *   set-paused        update_config(paused): the minting kill switch.
  *
  * Every write is a dry run unless `--yes` is passed. Each one checks the signer
@@ -84,7 +83,7 @@ Commands:
   initialize        [--xp-mint-keypair <path>]
   rotate-backend    [--backend <pubkey>]          (default: BACKEND_SIGNER_SECRET's pubkey)
   register-minter   --max-total-xp <n> [--minter <pubkey>] [--label backend] [--max-xp-per-call 100]
-                    (--max-xp-per-call 0 needs --allow-unlimited; --max-total-xp is never 0)
+                    (neither cap can be 0)
   set-paused        --paused true|false
 
 Common flags: --program-id <id>  --keypair <path>  --yes`;
@@ -415,7 +414,6 @@ async function cmdRegisterMinter(ctx: Ctx): Promise<void> {
     DEFAULT_BACKEND_MAX_XP_PER_CALL
   );
   const maxTotalXp = parseU64(ctx.flags, "max-total-xp");
-  const allowUnlimited = ctx.flags["allow-unlimited"] === "true";
 
   const rolePda = minterRolePda(minter, ctx.programId);
   if (await ctx.connection.getAccountInfo(rolePda)) {
@@ -430,13 +428,7 @@ async function cmdRegisterMinter(ctx: Ctx): Promise<void> {
     label,
     maxXpPerCall,
     maxTotalXp,
-    allowUnlimited,
   });
-  if (maxXpPerCall === 0n) {
-    console.log(
-      "WARNING: the per-call cap is UNLIMITED on-chain (--allow-unlimited)."
-    );
-  }
   if (!(await sendOrDryRun(ctx, "register_minter", [ix], [signer]))) return;
 
   const role = await ctx.connection.getAccountInfo(rolePda);
