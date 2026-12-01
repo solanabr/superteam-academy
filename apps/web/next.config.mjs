@@ -192,6 +192,12 @@ const nextConfig = {
     return config;
   },
   images: {
+    // The optimizer is off: `/_next/image` answers 404 and next/image renders
+    // the source URL. A transformation is billed per cache key, and the
+    // optimizer keys a fragment, a `..` segment or a percent-escape as a new
+    // source, which no pattern below can refuse. The patterns stay as the
+    // narrowest set if it is ever turned back on.
+    unoptimized: true,
     // AVIF first, WebP fallback — smaller derivatives for the same sources.
     formats: ["image/avif", "image/webp"],
     // 30 days. Content images are content-addressed (new bytes, new URL),

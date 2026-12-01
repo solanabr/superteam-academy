@@ -7,9 +7,9 @@ import { imageConfigDefault } from "next/dist/shared/lib/image-config";
 import type { NextConfigComplete } from "next/dist/server/config-shared";
 import { CONTENT_BLOB_BASE_URL } from "@/lib/content/blob-store.mjs";
 
-// /_next/image bills each source URL, width, quality and format once. These
-// run Next's own request check against our config, so a pattern that lets a
-// caller name new sources fails here, not on the invoice.
+// /_next/image bills each source URL, width, quality and format once, so the
+// optimizer is off. These pin that, and run Next's own request check against
+// the patterns kept for the day it is turned back on.
 let nextConfig: NextConfigComplete;
 
 beforeAll(async () => {
@@ -34,6 +34,10 @@ function check(url: string, q = "75"): string | undefined {
 const THUMBNAIL = `${CONTENT_BLOB_BASE_URL}/content/${"a".repeat(64)}.webp`;
 
 describe("image optimizer sources", () => {
+  it("is off, so /_next/image answers 404", () => {
+    expect(nextConfig.images.unoptimized).toBe(true);
+  });
+
   it.each([
     ["a course thumbnail", THUMBNAIL],
     ["a public/ file", "/cover.png"],
