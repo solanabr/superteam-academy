@@ -11,19 +11,19 @@ SHA-256 of the toolchain-reproducible `onchain_academy_pinocchio.so`,
 published by CI so the deployed bytes can be independently verified.
 
 ```
-5786da6cdf23321647d82d6c6bb39df5db02567c25f546c1c0d798a1eb58a15c  onchain_academy_pinocchio.so
+f9e38ce9aa71a2b33f78a54708a26bbd686cac8b2267b773facfe4fcb86f7dde  onchain_academy_pinocchio.so
 ```
 
 | Field | Value |
 | --- | --- |
 | Artifact | `onchain_academy_pinocchio.so` |
-| Size (bytes) | `215064` |
-| SHA-256 | `5786da6cdf23321647d82d6c6bb39df5db02567c25f546c1c0d798a1eb58a15c` |
+| Size (bytes) | `215568` |
+| SHA-256 | `f9e38ce9aa71a2b33f78a54708a26bbd686cac8b2267b773facfe4fcb86f7dde` |
 | Program ID | `7NeJaSRyb4Wxay3Tcd9bdpD7T3GWYUQSFyrhG8SgwE8V` |
 | Solana | `3.1.10` |
 | platform-tools | `v1.54` |
-| Source commit | `463d0e69eb65f4808033a51e557f49422764787e` |
-| Build date | `2026-11-30T16:11:24-03:00` |
+| Source commit | `76260b5c3c9797d10d42f5450a6e212c0189f8ec` |
+| Build date | `2026-12-01T15:50:23-03:00` |
 
 ## Reproduce
 
