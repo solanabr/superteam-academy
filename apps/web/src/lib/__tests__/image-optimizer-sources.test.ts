@@ -81,8 +81,8 @@ describe("image optimizer sources", () => {
       .map((f) => readFileSync(join(root, f), "utf8"))
       .filter((src) => src.includes('from "next/image"'));
     const paths = files.flatMap((src) =>
-      [...src.matchAll(/"(\/[\w./-]+\.(?:png|jpe?g|webp|gif|avif))"/g)].map(
-        (m) => m[1]
+      [...src.matchAll(/"(\/[\w./-]+\.(?:png|jpe?g|webp|gif|avif))"/g)].flatMap(
+        (m) => (m[1] ? [m[1]] : [])
       )
     );
 

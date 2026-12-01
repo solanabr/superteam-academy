@@ -216,7 +216,7 @@ const nextConfig = {
       "/ST-YELLOW-HORIZONTAL.png",
     ].map((pathname) => ({ pathname, search: "" })),
     remotePatterns: [
-      // Course thumbnails go through next/image.
+      // Course thumbnails, the only remote images next/image renders.
       {
         protocol: "https",
         hostname: new URL(CONTENT_BLOB_BASE_URL).hostname,
