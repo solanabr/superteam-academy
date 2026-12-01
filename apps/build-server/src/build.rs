@@ -118,8 +118,14 @@ fn opens_list(code: &str, word: &str) -> bool {
     })
 }
 
+/// Characters rustc's lexer reads as whitespace that `char::is_whitespace`
+/// does not: the left-to-right and right-to-left marks.
+const RUSTC_ONLY_WHITESPACE: [char; 2] = ['\u{200E}', '\u{200F}'];
+
 /// Copy of `source` with comments and string, byte and char literals replaced by
-/// a space, so the filter sees code and not prose. `None` if a comment or literal
+/// a space, so the filter sees code and not prose. Whitespace that only rustc
+/// counts as whitespace becomes a space too, so it can't split a name the
+/// filter matches. `None` if a comment or literal
 /// never closes: rustc would reject that anyway, and the filter can't tell what's
 /// code after it.
 fn code_only(source: &str) -> Option<String> {
@@ -144,6 +150,9 @@ fn code_only(source: &str) -> Option<String> {
             out.push(' ');
         } else if c == '\'' {
             i = skip_char_or_lifetime(&chars, i, &mut out)?;
+        } else if RUSTC_ONLY_WHITESPACE.contains(&c) {
+            out.push(' ');
+            i += 1;
         } else if c.is_alphanumeric() || c == '_' {
             let start = i;
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
@@ -889,6 +898,22 @@ macro_rules! m { ($a:ident, $b:ident) => { #[diagnostic::${concat($a, $b)}(label
 m!(on_, unimplemented);"#,
         ] {
             assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    // rustc's lexer counts U+200E and U+200F as whitespace; char::is_whitespace
+    // does not.
+    #[test]
+    fn rustc_only_whitespace_does_not_split_a_blocked_name() {
+        for gap in ['\u{200E}', '\u{200F}'] {
+            for source in [
+                format!("#![feature{gap}(rustc_attrs)]"),
+                format!("#![feature{gap}{gap}(macro_metavar_expr_concat)]"),
+                format!("use std{gap}::process::Command;"),
+                format!("use std::{gap}fs::read;"),
+            ] {
+                assert!(is_blocked(&source), "should block: {source:?}");
+            }
         }
     }
 
