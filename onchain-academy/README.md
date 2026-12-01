@@ -23,7 +23,7 @@ See [SPEC.md](../docs/SPEC.md) for the full program specification and [ANCHOR-VS
 
 ## Architecture
 
-**18 instructions · 6 PDA types · 34 error variants · 18 events**
+**20 instructions · 7 PDA types · 39 error variants · 18 events**
 
 - **XP** — Soulbound Token-2022 (NonTransferable + PermanentDelegate), 0 decimals
 - **Credentials** — Metaplex Core NFTs, soulbound via PermanentFreezeDelegate, upgradeable attributes
@@ -95,7 +95,7 @@ pnpm build:pinocchio:fresh
 # Pinocchio byte-parity tests (layouts, discriminators, CPI wire bytes)
 pnpm test:layout
 
-# Single-VM integration suite (all 18 instructions, happy + error paths)
+# Single-VM integration suite (all 20 instructions, happy + error paths)
 pnpm test:integration
 
 # CU comparison (local only; writes tests/CU_COMPARISON.md)

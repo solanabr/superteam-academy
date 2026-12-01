@@ -1089,6 +1089,7 @@
     "oldMinterRoleMissing": "A rotação de backend requer a conta anterior de papel de minter do backend.",
     "enrollmentInProgress": "Uma matrícula com aulas concluídas não pode ser encerrada.",
     "courseHasEnrollments": "Um curso em que alguém já se matriculou não pode ser encerrado.",
+    "twoStepAuthorityHandoff": "Altere a autoridade com propose_authority e depois accept_authority.",
     "unknown": "Transação falhou. Tente novamente."
   },
   "community": {

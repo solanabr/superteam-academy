@@ -2,6 +2,9 @@
 //! Accounts: config (mut, PDA, has_one authority @ Unauthorized) | authority
 //! (signer) | remaining[0]: the previous backend's MinterRole PDA — REQUIRED
 //! when rotating the backend signer, so a live old role is always retired.
+//! `new_authority` stays in the args for wire compatibility, but `Some` fails
+//! with TwoStepAuthorityHandoff: the authority changes only through
+//! `propose_authority` + `accept_authority`.
 
 use pinocchio::{AccountView, ProgramResult};
 
@@ -36,6 +39,11 @@ pub fn process(accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
     }
 
     // -- handler -------------------------------------------------------------
+    require!(
+        new_authority.is_none(),
+        AcademyError::TwoStepAuthorityHandoff
+    );
+
     let now = v::now()?;
 
     if let Some(signer) = new_backend_signer {
@@ -88,16 +96,6 @@ pub fn process(accounts: &mut [AccountView], data: &[u8]) -> ProgramResult {
             state::config::set_paused(&mut cfg, paused);
         }
         events::emit_minting_pause_set(paused, now);
-    }
-
-    if let Some(new_authority) = new_authority {
-        // Reject the zero pubkey — an unrecoverable governance handoff.
-        require!(new_authority != DEFAULT_ADDRESS, AcademyError::Unauthorized);
-        {
-            let mut cfg = config.try_borrow_mut()?;
-            state::config::set_authority(&mut cfg, &new_authority);
-        }
-        events::emit_config_updated("authority", now);
     }
 
     Ok(())

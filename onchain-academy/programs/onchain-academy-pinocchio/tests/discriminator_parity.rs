@@ -88,7 +88,7 @@ fn config_pda_consts() {
 
 #[test]
 fn instruction_discriminators() {
-    let cases: [(&str, [u8; 8]); 18] = [
+    let cases: [(&str, [u8; 8]); 20] = [
         ("initialize", c::IX_INITIALIZE),
         ("update_config", c::IX_UPDATE_CONFIG),
         ("create_course", c::IX_CREATE_COURSE),
@@ -110,6 +110,8 @@ fn instruction_discriminators() {
             "deactivate_achievement_type",
             c::IX_DEACTIVATE_ACHIEVEMENT_TYPE,
         ),
+        ("propose_authority", c::IX_PROPOSE_AUTHORITY),
+        ("accept_authority", c::IX_ACCEPT_AUTHORITY),
     ];
     for (name, disc) in cases {
         let expected = hash(format!("global:{name}").as_bytes()).to_bytes();
@@ -120,13 +122,14 @@ fn instruction_discriminators() {
 #[test]
 fn account_discriminators() {
     // Recomputed sha256("account:<Name>")[..8], independent of the Anchor crate.
-    let cases: [(&str, [u8; 8]); 6] = [
+    let cases: [(&str, [u8; 8]); 7] = [
         ("Config", c::ACC_CONFIG),
         ("Course", c::ACC_COURSE),
         ("Enrollment", c::ACC_ENROLLMENT),
         ("MinterRole", c::ACC_MINTER_ROLE),
         ("AchievementType", c::ACC_ACHIEVEMENT_TYPE),
         ("AchievementReceipt", c::ACC_ACHIEVEMENT_RECEIPT),
+        ("PendingAuthority", c::ACC_PENDING_AUTHORITY),
     ];
     for (name, disc) in cases {
         assert_eq!(anchor_disc("account", name), disc, "account {name}");
@@ -168,10 +171,11 @@ fn event_discriminators() {
 fn error_codes_and_log_lines() {
     // Independent oracle for the IDL `errors` table: (variant, name, message).
     // Numbers are 6000 + ordinal; the log line is the fixed AnchorError format
-    // `@coral-xyz/anchor`'s `AnchorError.parse` consumes. All 38 variants,
-    // including the four added post-Anchor (StaleEnrollment/OldMinterRoleMissing
-    // /EnrollmentInProgress/CourseHasEnrollments), are pinned verbatim here.
-    let table: [(P, &str, &str); 38] = [
+    // `@coral-xyz/anchor`'s `AnchorError.parse` consumes. All 39 variants,
+    // including the five added post-Anchor (StaleEnrollment/OldMinterRoleMissing
+    // /EnrollmentInProgress/CourseHasEnrollments/TwoStepAuthorityHandoff), are
+    // pinned verbatim here.
+    let table: [(P, &str, &str); 39] = [
         (P::Unauthorized, "Unauthorized", "Unauthorized signer"),
         (P::CourseNotActive, "CourseNotActive", "Course not active"),
         (
@@ -341,6 +345,11 @@ fn error_codes_and_log_lines() {
             P::CourseHasEnrollments,
             "CourseHasEnrollments",
             "Course with enrollments cannot be closed",
+        ),
+        (
+            P::TwoStepAuthorityHandoff,
+            "TwoStepAuthorityHandoff",
+            "Authority changes require propose_authority and accept_authority",
         ),
     ];
     for (i, (p, name, msg)) in table.into_iter().enumerate() {

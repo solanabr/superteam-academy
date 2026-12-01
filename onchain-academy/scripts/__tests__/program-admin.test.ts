@@ -9,15 +9,19 @@ import {
   GENESIS_HASH,
   UsageError,
   assertGenesis,
+  buildAcceptAuthorityIx,
   buildInitializeIx,
+  buildProposeAuthorityIx,
   buildRegisterMinterIx,
   buildUpdateConfigIx,
   configPda,
   decodeConfig,
   decodeIx,
   decodeMinterRole,
+  decodePendingAuthority,
   decodeProgramData,
   minterRolePda,
+  pendingAuthorityPda,
   parseArgs,
   describeSignerSource,
   flagValue,
@@ -151,6 +155,19 @@ describe("account decoders", () => {
     expect(r.isActive).toBe(true);
     expect(r.maxTotalXp).toBe(250_000n);
   });
+
+  it("decodes a PendingAuthority and refuses other accounts", () => {
+    const next = Keypair.generate().publicKey;
+    const data = Buffer.alloc(41);
+    Buffer.from([108, 91, 208, 174, 216, 189, 207, 93]).copy(data, 0);
+    next.toBuffer().copy(data, 8);
+    data[40] = 254;
+    expect(decodePendingAuthority(data).equals(next)).toBe(true);
+    data[0] = 0;
+    expect(() => decodePendingAuthority(data)).toThrow(
+      /Not a PendingAuthority/
+    );
+  });
 });
 
 describe("instructions", () => {
@@ -228,6 +245,57 @@ describe("instructions", () => {
     };
     expect(decoded.data.params.paused).toBe(true);
     expect(decoded.data.params.new_backend_signer).toBeNull();
+  });
+
+  it("propose-authority: current authority signs and pays, PDA writable", () => {
+    const next = Keypair.generate().publicKey;
+    const ix = buildProposeAuthorityIx(PROGRAM_ID, authority, next);
+    expect(ix.keys.map((k) => k.pubkey.toBase58())).toEqual([
+      configPda(PROGRAM_ID).toBase58(),
+      pendingAuthorityPda(PROGRAM_ID).toBase58(),
+      authority.toBase58(),
+      "11111111111111111111111111111111",
+    ]);
+    expect(idlAccounts("propose_authority")).toEqual([
+      "config",
+      "pending_authority",
+      "authority",
+      "system_program",
+    ]);
+    expect(ix.keys[1]!.isWritable).toBe(true);
+    expect(ix.keys[2]!.isSigner && ix.keys[2]!.isWritable).toBe(true);
+    const decoded = decodeIx(ix.data) as {
+      name: string;
+      data: { new_authority: PublicKey };
+    };
+    expect(decoded.name).toBe("propose_authority");
+    expect(decoded.data.new_authority.equals(next)).toBe(true);
+  });
+
+  it("accept-authority: only the proposed key signs; the old one gets the rent", () => {
+    const next = Keypair.generate().publicKey;
+    const ix = buildAcceptAuthorityIx(PROGRAM_ID, authority, next);
+    expect(idlAccounts("accept_authority")).toEqual([
+      "config",
+      "pending_authority",
+      "authority",
+      "new_authority",
+    ]);
+    expect(ix.keys[2]!.pubkey.equals(authority)).toBe(true);
+    expect(ix.keys[2]!.isSigner).toBe(false);
+    expect(ix.keys[2]!.isWritable).toBe(true);
+    expect(ix.keys[3]!.pubkey.equals(next)).toBe(true);
+    expect(ix.keys[3]!.isSigner).toBe(true);
+    expect(ix.keys.filter((k) => k.isSigner)).toHaveLength(1);
+    expect(decodeIx(ix.data)?.name).toBe("accept_authority");
+  });
+
+  it("update_config never carries a new authority", () => {
+    const ix = buildUpdateConfigIx(PROGRAM_ID, authority, { paused: false });
+    const decoded = decodeIx(ix.data) as {
+      data: { params: { new_authority: null } };
+    };
+    expect(decoded.data.params.new_authority).toBeNull();
   });
 
   it("register-minter carries both caps and refuses an unlimited one", () => {

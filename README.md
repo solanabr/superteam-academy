@@ -23,7 +23,7 @@ Four moving parts, each with a clear job:
 | Part                 | What it is                                        | Where                                                                     |
 | -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------- |
 | **Web app**          | Next.js 15 App Router on Vercel                   | `apps/web/`                                                               |
-| **On-chain program** | Pinocchio (Rust), 18 instructions, 6 PDA types    | `onchain-academy/`                                                        |
+| **On-chain program** | Pinocchio (Rust), 20 instructions, 7 PDA types    | `onchain-academy/`                                                        |
 | **Database**         | Supabase Postgres — 36 tables, RLS on all of them | `supabase/`                                                               |
 | **Course content**   | A committed bundle, compiled from a separate repo | [`solanabr/academy-courses`](https://github.com/solanabr/academy-courses) |
 

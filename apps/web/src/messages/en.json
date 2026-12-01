@@ -1089,6 +1089,7 @@
     "oldMinterRoleMissing": "Backend rotation requires the previous backend minter role account.",
     "enrollmentInProgress": "An enrollment with completed lessons cannot be closed.",
     "courseHasEnrollments": "A course that anyone has enrolled in cannot be closed.",
+    "twoStepAuthorityHandoff": "Change the authority with propose_authority, then accept_authority.",
     "unknown": "Transaction failed. Please try again."
   },
   "community": {

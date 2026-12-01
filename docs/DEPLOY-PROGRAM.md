@@ -235,8 +235,11 @@ $CLI status --cluster devnet
 ```
 
 `set-paused --paused true|false` toggles the minting kill switch the same way.
-To hand `Config.authority` to another key, use
-`onchain-academy/scripts/rotate-config-authority.ts` after these steps.
+To hand `Config.authority` to another key after these steps, run
+`propose-authority --new-authority <pubkey>` signed by the current authority,
+then `accept-authority` signed by the new key. The authority changes only at the
+accept. A multisig vault accepts by running `accept_authority` as a vault
+transaction.
 
 Token metadata is deferred: `initialize` sets the MetadataPointer extension but
 leaves the TokenMetadata initialization to a separate client transaction (an
@@ -364,7 +367,8 @@ the `guard-solana` hook blocks program writes to mainnet.
 - [ ] `rotate-backend` to the backend key, then `register-minter` with an
       explicit `--max-total-xp`.
 - [ ] If `Config.authority` should be a different key from the upgrade
-      authority, rotate it with `rotate-config-authority.ts`.
+      authority, run `propose-authority`, then `accept-authority` signed by the
+      new key.
 - [ ] `init-program.ts status --cluster mainnet` shows the expected authority,
       backend signer, XP mint and backend minter caps.
 

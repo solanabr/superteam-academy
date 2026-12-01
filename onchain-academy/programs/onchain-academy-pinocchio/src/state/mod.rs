@@ -17,6 +17,7 @@ pub mod config;
 pub mod course;
 pub mod enrollment;
 pub mod minter_role;
+pub mod pending_authority;
 
 use pinocchio::{error::ProgramError, Address};
 

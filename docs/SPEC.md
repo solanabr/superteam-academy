@@ -27,7 +27,7 @@ The program records a learning platform's on-chain state: **courses**,
 learner **enrollments** (with per-lesson completion bitmaps), a soulbound
 **XP token** (Token-2022), soulbound **credential NFTs** and **achievement
 NFTs** (Metaplex Core), and a capability system of **minter roles** with XP
-caps. 18 instructions, 6 account types, 18 events, 38 custom errors.
+caps. 20 instructions, 7 account types, 18 events, 39 custom errors.
 
 ```text
                        ┌────────────────────────┐
@@ -100,6 +100,7 @@ and reused for verification thereafter).
 | MinterRole         | `["minter", minter]`                                 | one per minter pubkey                                                                |
 | AchievementType    | `["achievement", achievement_id]`                    | id ≤ 32 bytes                                                                        |
 | AchievementReceipt | `["achievement_receipt", achievement_id, recipient]` | double-award guard                                                                   |
+| PendingAuthority   | `["pending_authority"]`                              | Singleton. Open only between `propose_authority` and `accept_authority`              |
 
 ## 3. Wire format conventions
 
@@ -248,6 +249,12 @@ Discriminator `[149,5,79,178,116,231,43,248]`. Fixed layout: asset Pubkey
 `award_achievement` for the same (achievement, recipient) fails at PDA
 creation.
 
+### 4.7 PendingAuthority — 41 bytes, seeds `["pending_authority"]`
+
+Discriminator `[108,91,208,174,216,189,207,93]`. Fixed layout:
+new_authority Pubkey (8..40), bump u8 (40). `propose_authority` creates or
+rewrites it; `accept_authority` closes it.
+
 ---
 
 ## 5. Instructions
@@ -308,7 +315,10 @@ Option<bool>`, `new_authority: Option<Pubkey>`.
 | 1   | authority      | s      |                                                     |
 | 2   | old MinterRole | w      | _remaining account; required to rotate the backend_ |
 
-**Effects**: for each `Some` field, in this order —
+**Effects**: first, `new_authority` must be `None` (→ 6038). The field stays
+in the args for wire compatibility; the authority changes only through
+`propose_authority` + `accept_authority` (§5.19, §5.20). Then, for each `Some`
+field, in this order —
 
 1. `new_backend_signer`: remaining[0] must be the canonical
    `["minter", config.backend_signer]` PDA (missing or wrong → 6035). If it
@@ -316,9 +326,6 @@ Option<bool>`, `new_authority: Option<Pubkey>`.
    old backend never held a role it is a no-op. Sets
    `config.backend_signer`; emits `ConfigUpdated{field:"backend_signer"}`.
 2. `paused`: sets the kill-switch; emits `MintingPauseSet{paused}`.
-3. `new_authority`: must not be the zero pubkey (→ 6000); sets
-   `config.authority`; emits `ConfigUpdated{field:"authority"}`. Single-step
-   handoff — the current authority co-signs (see §9.3).
 
 ### 5.3 `create_course` — `[120,121,154,164,107,180,167,241]`
 
@@ -643,6 +650,40 @@ config.authority` @ 6000).
 **Effects**: `is_active = false` (one-way; no reactivation instruction).
 **Event**: `AchievementTypeDeactivated`.
 
+### 5.19 `propose_authority` — `[20,148,236,198,76,119,99,142]`
+
+**Args**: `new_authority: Pubkey`.
+
+| #   | Account           | Access | Checks                                            |
+| --- | ----------------- | ------ | ------------------------------------------------- |
+| 0   | config            |        | PDA                                               |
+| 1   | pending_authority | w      | PDA `["pending_authority"]`, 41 B, init-if-needed |
+| 2   | authority         | w,s    | `== config.authority` @ 6000; pays the rent       |
+| 3   | system_program    |        | 3008                                              |
+
+The authority check runs before the PDA check.
+
+**Effects**: if the PendingAuthority account exists, rewrites its
+`new_authority`; otherwise creates it (a pre-funded address is topped up and
+allocated). `Config.authority` does not change. Proposing the current
+authority and accepting it cancels a handoff. **Event**:
+`ConfigUpdated{field:"pending_authority"}`.
+
+### 5.20 `accept_authority` — `[107,86,198,91,33,12,107,160]`
+
+**Args**: none.
+
+| #   | Account           | Access | Checks                                          |
+| --- | ----------------- | ------ | ----------------------------------------------- |
+| 0   | config            | w      | PDA                                             |
+| 1   | pending_authority | w      | PDA over the stored bump; missing → 3012        |
+| 2   | authority         | w      | `== config.authority` @ 6000; receives the rent |
+| 3   | new_authority     | s      | `== pending_authority.new_authority` @ 6000     |
+
+**Effects**: sets `config.authority = new_authority`, then closes the
+PendingAuthority account with its rent to the outgoing authority, which paid
+it. **Event**: `ConfigUpdated{field:"authority"}`.
+
 ---
 
 ## 6. Events
@@ -650,26 +691,26 @@ config.authority` @ 6000).
 Payload = fields in order, Borsh-encoded, prefixed by the 8-byte
 discriminator; emitted via `sol_log_data` (`Program data:` log).
 
-| Event                      | Discriminator                       | Fields                                                                             |
-| -------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
-| ConfigUpdated              | `[40,241,230,122,11,19,198,194]`    | field: String ("backend_signer" \| "authority"), timestamp: i64                    |
-| CourseCreated              | `[205,144,55,47,150,170,123,214]`   | course, course_id, creator, track_id: u16, track_level: u8, collection, timestamp  |
-| CourseUpdated              | `[124,141,110,224,149,124,26,141]`  | course, version: u16, collection, timestamp                                        |
-| CourseClosed               | `[35,195,37,254,25,107,100,12]`     | course, course_id, timestamp                                                       |
-| Enrolled                   | `[129,156,102,214,94,196,220,127]`  | learner, course, course_version: u16, timestamp                                    |
-| LessonCompleted            | `[248,174,148,235,186,49,11,163]`   | learner, course, lesson_index: u8, xp_earned: u32, timestamp                       |
-| CourseFinalized            | `[18,195,195,25,165,189,194,56]`    | learner, course, total_xp: u32, bonus_xp: u64, creator, creator_xp: u32, timestamp |
-| EnrollmentClosed           | `[197,4,145,238,217,4,175,77]`      | learner, course, completed: bool (always false), rent_reclaimed: u64, timestamp    |
-| CredentialIssued           | `[194,216,28,159,89,29,72,177]`     | learner, track_id: u16, credential_asset, current_level: u8, timestamp             |
-| CredentialUpgraded         | `[198,142,252,191,210,200,253,133]` | learner, track_id: u16, credential_asset, current_level: u8, timestamp             |
-| MinterRegistered           | `[104,203,87,105,23,33,231,1]`      | minter, label: String, max_xp_per_call: u64, max_total_xp: u64, timestamp          |
-| MinterRevoked              | `[138,76,227,247,141,92,77,127]`    | minter, total_xp_minted: u64, timestamp                                            |
-| MinterUpdated              | `[8,124,66,45,176,53,49,153]`       | minter, max_xp_per_call: u64, max_total_xp: u64, timestamp                         |
-| XpRewarded                 | `[140,182,232,144,16,155,237,182]`  | minter, recipient (ATA address), amount: u64, memo: String, timestamp              |
-| AchievementTypeCreated     | `[189,36,173,243,25,232,198,153]`   | achievement_id, collection, creator, max_supply: u32, xp_reward: u32, timestamp    |
-| AchievementAwarded         | `[127,212,93,231,175,0,69,150]`     | achievement_id, recipient, asset, xp_reward: u32, timestamp                        |
-| AchievementTypeDeactivated | `[133,12,218,127,151,28,1,222]`     | achievement_id, timestamp                                                          |
-| MintingPauseSet            | `[232,11,219,8,116,65,178,74]`      | paused: bool, timestamp                                                            |
+| Event                      | Discriminator                       | Fields                                                                                 |
+| -------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------- |
+| ConfigUpdated              | `[40,241,230,122,11,19,198,194]`    | field: String ("backend_signer" \| "pending_authority" \| "authority"), timestamp: i64 |
+| CourseCreated              | `[205,144,55,47,150,170,123,214]`   | course, course_id, creator, track_id: u16, track_level: u8, collection, timestamp      |
+| CourseUpdated              | `[124,141,110,224,149,124,26,141]`  | course, version: u16, collection, timestamp                                            |
+| CourseClosed               | `[35,195,37,254,25,107,100,12]`     | course, course_id, timestamp                                                           |
+| Enrolled                   | `[129,156,102,214,94,196,220,127]`  | learner, course, course_version: u16, timestamp                                        |
+| LessonCompleted            | `[248,174,148,235,186,49,11,163]`   | learner, course, lesson_index: u8, xp_earned: u32, timestamp                           |
+| CourseFinalized            | `[18,195,195,25,165,189,194,56]`    | learner, course, total_xp: u32, bonus_xp: u64, creator, creator_xp: u32, timestamp     |
+| EnrollmentClosed           | `[197,4,145,238,217,4,175,77]`      | learner, course, completed: bool (always false), rent_reclaimed: u64, timestamp        |
+| CredentialIssued           | `[194,216,28,159,89,29,72,177]`     | learner, track_id: u16, credential_asset, current_level: u8, timestamp                 |
+| CredentialUpgraded         | `[198,142,252,191,210,200,253,133]` | learner, track_id: u16, credential_asset, current_level: u8, timestamp                 |
+| MinterRegistered           | `[104,203,87,105,23,33,231,1]`      | minter, label: String, max_xp_per_call: u64, max_total_xp: u64, timestamp              |
+| MinterRevoked              | `[138,76,227,247,141,92,77,127]`    | minter, total_xp_minted: u64, timestamp                                                |
+| MinterUpdated              | `[8,124,66,45,176,53,49,153]`       | minter, max_xp_per_call: u64, max_total_xp: u64, timestamp                             |
+| XpRewarded                 | `[140,182,232,144,16,155,237,182]`  | minter, recipient (ATA address), amount: u64, memo: String, timestamp                  |
+| AchievementTypeCreated     | `[189,36,173,243,25,232,198,153]`   | achievement_id, collection, creator, max_supply: u32, xp_reward: u32, timestamp        |
+| AchievementAwarded         | `[127,212,93,231,175,0,69,150]`     | achievement_id, recipient, asset, xp_reward: u32, timestamp                            |
+| AchievementTypeDeactivated | `[133,12,218,127,151,28,1,222]`     | achievement_id, timestamp                                                              |
+| MintingPauseSet            | `[232,11,219,8,116,65,178,74]`      | paused: bool, timestamp                                                                |
 
 Pubkey fields are 32 raw bytes. `initialize` emits nothing.
 
@@ -717,6 +758,7 @@ Program errors (`Custom(6000 + n)`):
 | 6035 | OldMinterRoleMissing       | Backend rotation requires the previous backend minter role account |
 | 6036 | EnrollmentInProgress       | Enrollment with completed lessons cannot be closed                 |
 | 6037 | CourseHasEnrollments       | Course with enrollments cannot be closed                           |
+| 6038 | TwoStepAuthorityHandoff    | Authority changes require propose_authority and accept_authority   |
 
 Framework-space errors surfaced by validation: 101
 InstructionFallbackNotFound, 102 InstructionDidNotDeserialize, 2000
@@ -751,10 +793,12 @@ token-program-style `InvalidAccountData` / `UninitializedAccount`.
 2. **Backend rotation retires the old role** (§5.2): rotating requires the
    canonical `["minter", old_backend]` PDA (6035) and deactivates a live
    role, so a re-appointed old key never inherits an active MinterRole.
-3. **Single-step authority rotation**: `new_authority` takes effect
-   immediately (zero key rejected). A two-step nominate/accept flow needs 32
-   bytes of new Config state — a layout migration (only 7 reserved bytes
-   remain) — and is documented future work.
+3. **Two-step authority handoff**: `propose_authority` records the next
+   key in the PendingAuthority PDA, and only that key's signature on
+   `accept_authority` changes `Config.authority` (§5.19, §5.20). A wrong
+   proposed key cannot take the role, and a new proposal replaces it.
+   `update_config` refuses `new_authority` (6038). The pending key lives in
+   its own PDA because Config has 3 free bytes.
 4. **Replay guards**: a finalized or credentialed Enrollment can never be
    closed (6029), so course XP + credentials are one-shot per learner ×
    course. AchievementReceipt PDAs make awards one-shot per achievement ×

@@ -15,6 +15,10 @@
  *                     a 0 per-call cap needs --allow-unlimited; the lifetime
  *                     cap can never be 0.
  *   set-paused        update_config(paused): the minting kill switch.
+ *   propose-authority propose_authority: the current authority names the next
+ *                     Config.authority. Nothing changes until that key accepts.
+ *   accept-authority  accept_authority, signed by the proposed key. A multisig
+ *                     vault runs the same instruction as a vault transaction.
  *
  * Every write is a dry run unless `--yes` is passed. Each one checks the signer
  * against the chain first and reads the result back after; any failure exits
@@ -47,12 +51,15 @@ import {
   DEFAULT_BACKEND_MAX_XP_PER_CALL,
   UsageError,
   assertGenesis,
+  buildAcceptAuthorityIx,
   buildInitializeIx,
+  buildProposeAuthorityIx,
   buildRegisterMinterIx,
   buildUpdateConfigIx,
   configPda,
   decodeConfig,
   decodeMinterRole,
+  decodePendingAuthority,
   decodeProgramData,
   describeSignerSource,
   flagValue,
@@ -62,6 +69,7 @@ import {
   parseBool,
   parsePubkey,
   parseU64,
+  pendingAuthorityPda,
   programDataAddress,
   readKeypairFile,
   redactUrls,
@@ -86,6 +94,8 @@ Commands:
   register-minter   --max-total-xp <n> [--minter <pubkey>] [--label backend] [--max-xp-per-call 100]
                     (--max-xp-per-call 0 needs --allow-unlimited; --max-total-xp is never 0)
   set-paused        --paused true|false
+  propose-authority --new-authority <pubkey>      (signer: the current authority)
+  accept-authority                                (signer: the proposed authority)
 
 Common flags: --program-id <id>  --keypair <path>  --yes`;
 
@@ -187,6 +197,16 @@ async function requireConfig(ctx: Ctx): Promise<ConfigState> {
   return config;
 }
 
+/** The proposed next authority, or `null` when no proposal is open. */
+async function readPendingAuthority(ctx: Ctx): Promise<PublicKey | null> {
+  const info = await ctx.connection.getAccountInfo(
+    pendingAuthorityPda(ctx.programId)
+  );
+  return info && info.owner.equals(ctx.programId)
+    ? decodePendingAuthority(info.data)
+    : null;
+}
+
 async function readUpgradeAuthority(ctx: Ctx): Promise<PublicKey | null> {
   const info = await ctx.connection.getAccountInfo(
     programDataAddress(ctx.programId)
@@ -255,6 +275,10 @@ async function cmdStatus(ctx: Ctx): Promise<void> {
   console.log(`  xp_mint:        ${config.xpMint.toBase58()}`);
   console.log(`  paused:         ${config.paused}`);
   console.log(`  course_nonce:   ${config.courseNonce}`);
+  const pending = await readPendingAuthority(ctx);
+  console.log(
+    `pending authority: ${pending?.toBase58() ?? "none"}${pending ? " (accept-authority not run yet)" : ""}`
+  );
   const role = await ctx.connection.getAccountInfo(
     minterRolePda(config.backendSigner, ctx.programId)
   );
@@ -470,12 +494,82 @@ async function cmdSetPaused(ctx: Ctx): Promise<void> {
   console.log(`Verified: paused = ${paused}.`);
 }
 
+async function cmdProposeAuthority(ctx: Ctx): Promise<void> {
+  const signer = signerFrom(ctx.flags);
+  const config = await requireConfig(ctx);
+  requireAuthority(config, signer);
+  const newFlag = flagValue(ctx.flags, "new-authority");
+  if (newFlag === undefined)
+    throw new UsageError("--new-authority <pubkey> is required");
+  const newAuthority = parsePubkey(newFlag, "--new-authority");
+  if (newAuthority.equals(PublicKey.default))
+    fail("Refusing the zero pubkey: it can never sign accept_authority");
+
+  const pending = await readPendingAuthority(ctx);
+  if (pending)
+    console.log(`replaces the open proposal for ${pending.toBase58()}`);
+  console.log(
+    `proposed authority: ${config.authority.toBase58()} -> ${newAuthority.toBase58()}`
+  );
+  if (newAuthority.equals(config.authority)) {
+    console.log(
+      "The proposed key is the current authority: accepting it cancels the handoff."
+    );
+  }
+  const ix = buildProposeAuthorityIx(
+    ctx.programId,
+    signer.publicKey,
+    newAuthority
+  );
+  if (!(await sendOrDryRun(ctx, "propose_authority", [ix], [signer]))) return;
+
+  if (!(await readPendingAuthority(ctx))?.equals(newAuthority))
+    fail("the pending authority read back does not match");
+  if (!(await requireConfig(ctx)).authority.equals(config.authority))
+    fail("Config.authority changed on propose");
+  console.log(
+    "Verified: proposal open, Config.authority unchanged.\n\nNext: accept-authority, signed by the proposed key."
+  );
+}
+
+async function cmdAcceptAuthority(ctx: Ctx): Promise<void> {
+  const signer = signerFrom(ctx.flags);
+  const config = await requireConfig(ctx);
+  const pending = await readPendingAuthority(ctx);
+  if (!pending) fail("No open proposal: run propose-authority first");
+  if (!pending.equals(signer.publicKey)) {
+    fail(
+      `The signer ${signer.publicKey.toBase58()} is not the proposed authority (${pending.toBase58()})`
+    );
+  }
+  console.log(
+    `Config.authority: ${config.authority.toBase58()} -> ${pending.toBase58()}`
+  );
+  console.log(
+    `rent of the proposal goes back to ${config.authority.toBase58()}`
+  );
+  const ix = buildAcceptAuthorityIx(
+    ctx.programId,
+    config.authority,
+    signer.publicKey
+  );
+  if (!(await sendOrDryRun(ctx, "accept_authority", [ix], [signer]))) return;
+
+  if (!(await requireConfig(ctx)).authority.equals(signer.publicKey))
+    fail("Config.authority did not change");
+  if (await readPendingAuthority(ctx))
+    fail("the proposal is still open after accept");
+  console.log("Verified: Config.authority changed and the proposal is closed.");
+}
+
 const COMMANDS: Record<string, (ctx: Ctx) => Promise<void>> = {
   status: cmdStatus,
   initialize: cmdInitialize,
   "rotate-backend": cmdRotateBackend,
   "register-minter": cmdRegisterMinter,
   "set-paused": cmdSetPaused,
+  "propose-authority": cmdProposeAuthority,
+  "accept-authority": cmdAcceptAuthority,
 };
 
 async function main(): Promise<void> {

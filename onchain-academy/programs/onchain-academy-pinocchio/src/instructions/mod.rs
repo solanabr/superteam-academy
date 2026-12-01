@@ -3,6 +3,7 @@
 //! (so the first failing check — and its error code — match the oracle),
 //! then runs the identical business logic.
 
+pub mod accept_authority;
 pub mod award_achievement;
 pub mod close_course;
 pub mod close_enrollment;
@@ -14,6 +15,7 @@ pub mod enroll;
 pub mod finalize_course;
 pub mod initialize;
 pub mod issue_credential;
+pub mod propose_authority;
 pub mod register_minter;
 pub mod revoke_minter;
 pub mod reward_xp;

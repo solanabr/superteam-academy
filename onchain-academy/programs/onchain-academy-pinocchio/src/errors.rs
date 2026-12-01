@@ -56,6 +56,7 @@ pub enum AcademyError {
     OldMinterRoleMissing = 35,
     EnrollmentInProgress = 36,
     CourseHasEnrollments = 37,
+    TwoStepAuthorityHandoff = 38,
 }
 
 macro_rules! anchor_log {
@@ -74,7 +75,7 @@ macro_rules! anchor_log {
 
 /// One pre-baked log line per `AcademyError` variant, indexed by ordinal.
 /// Names/numbers/messages match the IDL `errors` table verbatim.
-const ACADEMY_LOGS: [&str; 38] = [
+const ACADEMY_LOGS: [&str; 39] = [
     anchor_log!("Unauthorized", 6000, "Unauthorized signer"),
     anchor_log!("CourseNotActive", 6001, "Course not active"),
     anchor_log!("LessonOutOfBounds", 6002, "Lesson index out of bounds"),
@@ -196,6 +197,11 @@ const ACADEMY_LOGS: [&str; 38] = [
         "CourseHasEnrollments",
         6037,
         "Course with enrollments cannot be closed"
+    ),
+    anchor_log!(
+        "TwoStepAuthorityHandoff",
+        6038,
+        "Authority changes require propose_authority and accept_authority"
     ),
 ];
 

@@ -8,6 +8,58 @@
   },
   "instructions": [
     {
+      "name": "accept_authority",
+      "docs": [
+        "Second step of an authority handoff: the proposed key signs and becomes",
+        "`Config.authority`. The PendingAuthority account closes and its rent goes",
+        "to the outgoing authority."
+      ],
+      "discriminator": [107, 86, 198, 91, 33, 12, 107, 160],
+      "accounts": [
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [99, 111, 110, 102, 105, 103]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending_authority",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112, 101, 110, 100, 105, 110, 103, 95, 97, 117, 116, 104, 111,
+                  114, 105, 116, 121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "The outgoing authority. Receives the PendingAuthority rent."
+          ],
+          "writable": true,
+          "relations": ["config"]
+        },
+        {
+          "name": "new_authority",
+          "signer": true,
+          "relations": ["pending_authority"]
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "award_achievement",
       "discriminator": [75, 47, 156, 253, 124, 231, 84, 12],
       "accounts": [
@@ -812,6 +864,59 @@
       ]
     },
     {
+      "name": "propose_authority",
+      "docs": [
+        "First step of an authority handoff: the current authority proposes",
+        "`new_authority`, which takes the role only when it signs",
+        "`accept_authority`. Proposing again replaces the pending key."
+      ],
+      "discriminator": [20, 148, 236, 198, 76, 119, 99, 142],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [99, 111, 110, 102, 105, 103]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pending_authority",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112, 101, 110, 100, 105, 110, 103, 95, 97, 117, 116, 104, 111,
+                  114, 105, 116, 121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": ["config"]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "new_authority",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
       "name": "register_minter",
       "discriminator": [58, 224, 74, 142, 170, 95, 116, 191],
       "accounts": [
@@ -1240,6 +1345,10 @@
     {
       "name": "MinterRole",
       "discriminator": [21, 246, 6, 133, 142, 211, 33, 193]
+    },
+    {
+      "name": "PendingAuthority",
+      "discriminator": [108, 91, 208, 174, 216, 189, 207, 93]
     }
   ],
   "events": [
@@ -1506,6 +1615,11 @@
       "code": 6037,
       "name": "CourseHasEnrollments",
       "msg": "Course with enrollments cannot be closed"
+    },
+    {
+      "code": 6038,
+      "name": "TwoStepAuthorityHandoff",
+      "msg": "Authority changes require propose_authority and accept_authority"
     }
   ],
   "types": [
@@ -2389,6 +2503,26 @@
       }
     },
     {
+      "name": "PendingAuthority",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "new_authority",
+            "docs": [
+              "Becomes `Config.authority` when it signs `accept_authority`"
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "docs": ["PDA bump"],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "RegisterMinterParams",
       "type": {
         "kind": "struct",
@@ -2437,11 +2571,9 @@
           {
             "name": "new_authority",
             "docs": [
-              "Rotate the platform authority (governance handover). `Some(a)` sets",
-              "`Config.authority = a`, `None` leaves it unchanged. The struct's",
-              "`has_one = authority` gate means the CURRENT authority co-signs the",
-              "rotation, so this cannot be used to seize control \u2014 only to hand it off",
-              "(e.g. to a Squads multisig) without a program upgrade."
+              "Kept for wire compatibility. `Some` fails with TwoStepAuthorityHandoff",
+              "(6038): the authority changes only through `propose_authority` and",
+              "`accept_authority`. Pass `None`."
             ],
             "type": {
               "option": "pubkey"

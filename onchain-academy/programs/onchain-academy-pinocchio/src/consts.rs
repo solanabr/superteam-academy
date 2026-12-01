@@ -59,6 +59,7 @@ pub const ENROLLMENT_SEED: &[u8] = b"enrollment";
 pub const MINTER_SEED: &[u8] = b"minter";
 pub const ACHIEVEMENT_SEED: &[u8] = b"achievement";
 pub const ACHIEVEMENT_RECEIPT_SEED: &[u8] = b"achievement_receipt";
+pub const PENDING_AUTHORITY_SEED: &[u8] = b"pending_authority";
 
 // Limits (mirrors the Anchor crate's constants)
 pub const MAX_XP_PER_MINT: u64 = 5000;
@@ -86,6 +87,7 @@ pub const ENROLLMENT_PAYER_OFFSET: usize = LEGACY_ENROLLMENT_SIZE;
 pub const MINTER_ROLE_SIZE: usize = 110;
 pub const ACHIEVEMENT_TYPE_SIZE: usize = 338;
 pub const ACHIEVEMENT_RECEIPT_SIZE: usize = 49;
+pub const PENDING_AUTHORITY_SIZE: usize = 41;
 
 // Instruction discriminators — sha256("global:<name>")[..8]
 pub const IX_INITIALIZE: [u8; 8] = [175, 175, 109, 31, 13, 152, 155, 237];
@@ -106,6 +108,8 @@ pub const IX_REWARD_XP: [u8; 8] = [144, 187, 117, 238, 89, 118, 224, 145];
 pub const IX_CREATE_ACHIEVEMENT_TYPE: [u8; 8] = [231, 38, 39, 228, 103, 4, 229, 19];
 pub const IX_AWARD_ACHIEVEMENT: [u8; 8] = [75, 47, 156, 253, 124, 231, 84, 12];
 pub const IX_DEACTIVATE_ACHIEVEMENT_TYPE: [u8; 8] = [185, 21, 222, 243, 192, 118, 71, 191];
+pub const IX_PROPOSE_AUTHORITY: [u8; 8] = [20, 148, 236, 198, 76, 119, 99, 142];
+pub const IX_ACCEPT_AUTHORITY: [u8; 8] = [107, 86, 198, 91, 33, 12, 107, 160];
 
 // Account discriminators — sha256("account:<Name>")[..8]
 pub const ACC_CONFIG: [u8; 8] = [155, 12, 170, 224, 30, 250, 204, 130];
@@ -114,6 +118,7 @@ pub const ACC_ENROLLMENT: [u8; 8] = [249, 210, 64, 145, 197, 241, 57, 51];
 pub const ACC_MINTER_ROLE: [u8; 8] = [21, 246, 6, 133, 142, 211, 33, 193];
 pub const ACC_ACHIEVEMENT_TYPE: [u8; 8] = [13, 187, 114, 66, 217, 154, 85, 137];
 pub const ACC_ACHIEVEMENT_RECEIPT: [u8; 8] = [149, 5, 79, 178, 116, 231, 43, 248];
+pub const ACC_PENDING_AUTHORITY: [u8; 8] = [108, 91, 208, 174, 216, 189, 207, 93];
 
 // Event discriminators — sha256("event:<Name>")[..8]
 pub const EV_CONFIG_UPDATED: [u8; 8] = [40, 241, 230, 122, 11, 19, 198, 194];

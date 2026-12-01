@@ -220,6 +220,12 @@ const ERROR_MAP: Record<number, ProgramErrorEntry> = {
     i18nKey: "courseHasEnrollments",
     fallback: "A course that anyone has enrolled in cannot be closed.",
   },
+  6038: {
+    name: "TwoStepAuthorityHandoff",
+    i18nKey: "twoStepAuthorityHandoff",
+    fallback:
+      "Change the authority with propose_authority, then accept_authority.",
+  },
 };
 
 // Reverse lookup: error name → entry

@@ -14,6 +14,71 @@ export type OnchainAcademy = {
   };
   instructions: [
     {
+      name: "acceptAuthority";
+      docs: [
+        "Second step of an authority handoff: the proposed key signs and becomes",
+        "`Config.authority`. The PendingAuthority account closes and its rent goes",
+        "to the outgoing authority.",
+      ];
+      discriminator: [107, 86, 198, 91, 33, 12, 107, 160];
+      accounts: [
+        {
+          name: "config";
+          writable: true;
+          pda: {
+            seeds: [
+              {
+                kind: "const";
+                value: [99, 111, 110, 102, 105, 103];
+              },
+            ];
+          };
+        },
+        {
+          name: "pendingAuthority";
+          writable: true;
+          pda: {
+            seeds: [
+              {
+                kind: "const";
+                value: [
+                  112,
+                  101,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121,
+                ];
+              },
+            ];
+          };
+        },
+        {
+          name: "authority";
+          docs: ["The outgoing authority. Receives the PendingAuthority rent."];
+          writable: true;
+          relations: ["config"];
+        },
+        {
+          name: "newAuthority";
+          signer: true;
+          relations: ["pendingAuthority"];
+        },
+      ];
+      args: [];
+    },
+    {
       name: "awardAchievement";
       discriminator: [75, 47, 156, 253, 124, 231, 84, 12];
       accounts: [
@@ -835,6 +900,74 @@ export type OnchainAcademy = {
       ];
     },
     {
+      name: "proposeAuthority";
+      docs: [
+        "First step of an authority handoff: the current authority proposes",
+        "`new_authority`, which takes the role only when it signs",
+        "`accept_authority`. Proposing again replaces the pending key.",
+      ];
+      discriminator: [20, 148, 236, 198, 76, 119, 99, 142];
+      accounts: [
+        {
+          name: "config";
+          pda: {
+            seeds: [
+              {
+                kind: "const";
+                value: [99, 111, 110, 102, 105, 103];
+              },
+            ];
+          };
+        },
+        {
+          name: "pendingAuthority";
+          writable: true;
+          pda: {
+            seeds: [
+              {
+                kind: "const";
+                value: [
+                  112,
+                  101,
+                  110,
+                  100,
+                  105,
+                  110,
+                  103,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121,
+                ];
+              },
+            ];
+          };
+        },
+        {
+          name: "authority";
+          writable: true;
+          signer: true;
+          relations: ["config"];
+        },
+        {
+          name: "systemProgram";
+          address: "11111111111111111111111111111111";
+        },
+      ];
+      args: [
+        {
+          name: "newAuthority";
+          type: "pubkey";
+        },
+      ];
+    },
+    {
       name: "registerMinter";
       discriminator: [58, 224, 74, 142, 170, 95, 116, 191];
       accounts: [
@@ -1264,6 +1397,10 @@ export type OnchainAcademy = {
       name: "minterRole";
       discriminator: [21, 246, 6, 133, 142, 211, 33, 193];
     },
+    {
+      name: "pendingAuthority";
+      discriminator: [108, 91, 208, 174, 216, 189, 207, 93];
+    },
   ];
   events: [
     {
@@ -1529,6 +1666,11 @@ export type OnchainAcademy = {
       code: 6037;
       name: "courseHasEnrollments";
       msg: "Course with enrollments cannot be closed";
+    },
+    {
+      code: 6038;
+      name: "twoStepAuthorityHandoff";
+      msg: "Authority changes require propose_authority and accept_authority";
     },
   ];
   types: [
@@ -2406,6 +2548,26 @@ export type OnchainAcademy = {
       };
     },
     {
+      name: "pendingAuthority";
+      type: {
+        kind: "struct";
+        fields: [
+          {
+            name: "newAuthority";
+            docs: [
+              "Becomes `Config.authority` when it signs `accept_authority`",
+            ];
+            type: "pubkey";
+          },
+          {
+            name: "bump";
+            docs: ["PDA bump"];
+            type: "u8";
+          },
+        ];
+      };
+    },
+    {
       name: "registerMinterParams";
       type: {
         kind: "struct";
@@ -2454,11 +2616,9 @@ export type OnchainAcademy = {
           {
             name: "newAuthority";
             docs: [
-              "Rotate the platform authority (governance handover). `Some(a)` sets",
-              "`Config.authority = a`, `None` leaves it unchanged. The struct's",
-              "`has_one = authority` gate means the CURRENT authority co-signs the",
-              "rotation, so this cannot be used to seize control — only to hand it off",
-              "(e.g. to a Squads multisig) without a program upgrade.",
+              "Kept for wire compatibility. `Some` fails with TwoStepAuthorityHandoff",
+              "(6038): the authority changes only through `propose_authority` and",
+              "`accept_authority`. Pass `None`.",
             ];
             type: {
               option: "pubkey";

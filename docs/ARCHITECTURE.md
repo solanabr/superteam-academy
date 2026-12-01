@@ -392,21 +392,22 @@ error denies rather than allows.
 
 ## 5. On-chain integration
 
-The program is Pinocchio 0.11, 18 instructions, 6 PDA types, 38 errors, 18
+The program is Pinocchio 0.11, 20 instructions, 7 PDA types, 39 errors, 18
 events. [SPEC.md](./SPEC.md) is authoritative for layouts and validation order;
 what follows is only how the app touches it.
 
-| Instruction                                                                    | Signer            | Called from                               |
-| ------------------------------------------------------------------------------ | ----------------- | ----------------------------------------- |
-| `initialize` (upgrade authority), `update_config`                              | Authority         | `onchain-academy/scripts/init-program.ts` |
-| `create_course`, `update_course`                                               | Authority         | `admin-signer.ts` (admin sync)            |
-| `create_achievement_type`, `deactivate_achievement_type`                       | Authority         | `admin-signer.ts` / scripts               |
-| `close_course`                                                                 | Authority         | `admin-signer.ts` (admin recreate)        |
-| `register_minter`, `update_minter`, `revoke_minter`                            | Authority         | operator scripts                          |
-| `enroll`                                                                       | Learner + payer   | `/api/enroll/sponsor` + client sig        |
-| `close_enrollment`                                                             | Learner           | `instructions.ts` (rent to payer)         |
-| `complete_lesson`, `finalize_course`, `issue_credential`, `upgrade_credential` | Backend signer    | `academy-program.ts`                      |
-| `reward_xp`, `award_achievement`                                               | Registered minter | quest drainer, achievement award          |
+| Instruction                                                                    | Signer                           | Called from                               |
+| ------------------------------------------------------------------------------ | -------------------------------- | ----------------------------------------- |
+| `initialize` (upgrade authority), `update_config`                              | Authority                        | `onchain-academy/scripts/init-program.ts` |
+| `propose_authority`, then `accept_authority`                                   | Authority, then the proposed key | `onchain-academy/scripts/init-program.ts` |
+| `create_course`, `update_course`                                               | Authority                        | `admin-signer.ts` (admin sync)            |
+| `create_achievement_type`, `deactivate_achievement_type`                       | Authority                        | `admin-signer.ts` / scripts               |
+| `close_course`                                                                 | Authority                        | `admin-signer.ts` (admin recreate)        |
+| `register_minter`, `update_minter`, `revoke_minter`                            | Authority                        | operator scripts                          |
+| `enroll`                                                                       | Learner + payer                  | `/api/enroll/sponsor` + client sig        |
+| `close_enrollment`                                                             | Learner                          | `instructions.ts` (rent to payer)         |
+| `complete_lesson`, `finalize_course`, `issue_credential`, `upgrade_credential` | Backend signer                   | `academy-program.ts`                      |
+| `reward_xp`, `award_achievement`                                               | Registered minter                | quest drainer, achievement award          |
 
 ### PDAs
 
@@ -418,6 +419,7 @@ what follows is only how the app touches it.
 | MinterRole         | `["minter", minter]`                                 | 110 B |
 | AchievementType    | `["achievement", achievement_id]`                    | 338 B |
 | AchievementReceipt | `["achievement_receipt", achievement_id, recipient]` | 49 B  |
+| PendingAuthority   | `["pending_authority"]`                              | 41 B  |
 
 Config is the singleton root: it holds `authority`, the rotatable
 `backend_signer`, `xp_mint`, and the `paused` kill switch, and it is the update

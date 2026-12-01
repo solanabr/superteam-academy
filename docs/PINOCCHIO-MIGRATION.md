@@ -86,8 +86,8 @@ account metas must flip `config` to writable. (Symptom if missed: `ConstraintMut
 - **Backend rotation requires the old minter-role account** — `update_config`
   with a new backend signer must include the previous backend's canonical
   `["minter", old_backend]` PDA (else `6035`). Scripts that rotate the backend
-  must pass it (see `scripts/rotate-config-authority.ts` / the differential
-  test for the shape).
+  must pass it (see `init-program.ts rotate-backend` / the differential test
+  for the shape).
 
 ### 3d. The IDL is now hand-owned; no more `anchor build`
 
