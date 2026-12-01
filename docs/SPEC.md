@@ -666,7 +666,9 @@ The authority check runs before the PDA check.
 **Effects**: if the PendingAuthority account exists, rewrites its
 `new_authority`; otherwise creates it (a pre-funded address is topped up and
 allocated). `Config.authority` does not change. Proposing the current
-authority and accepting it cancels a handoff. **Event**:
+authority and accepting it cancels a handoff. Any key is accepted, the zero
+key too: a key that cannot sign never completes `accept_authority`, and a new
+proposal replaces it. **Event**:
 `ConfigUpdated{field:"pending_authority"}`.
 
 ### 5.20 `accept_authority` — `[107,86,198,91,33,12,107,160]`

@@ -13,6 +13,8 @@ use solana_sdk::signer::Signer;
 
 const UNAUTHORIZED: u32 = 6000;
 const TWO_STEP_AUTHORITY_HANDOFF: u32 = 6038;
+const CONSTRAINT_MUT: u32 = 2000;
+const CONSTRAINT_SEEDS: u32 = 2006;
 const ACCOUNT_NOT_SIGNER: u32 = 3010;
 const ACCOUNT_NOT_INITIALIZED: u32 = 3012;
 
@@ -304,6 +306,83 @@ fn propose_succeeds_on_a_prefunded_address() {
         &[],
     );
     assert_eq!(config_authority(&ctx), new.pubkey());
+}
+
+/// Account substitution: a program-owned PendingAuthority look-alike at a
+/// non-canonical address, naming the attacker's key, fails the PDA check on
+/// both instructions.
+#[test]
+fn a_forged_proposal_account_is_refused() {
+    let mut ctx = Ctx::new();
+    let old = ctx.authority.insecure_clone();
+    let mallory = funded(&mut ctx);
+    let forged = Pubkey::new_unique();
+    let (_, bump) = Pubkey::find_program_address(&[b"pending_authority"], &ixs::program_id());
+    let mut data = vec![0u8; PENDING_AUTHORITY_SIZE];
+    data[0..8].copy_from_slice(&ACC_PENDING_AUTHORITY);
+    data[8..40].copy_from_slice(mallory.pubkey().as_ref());
+    data[40] = bump;
+    ctx.h.set_account(
+        forged,
+        Account {
+            lamports: 10_000_000,
+            data,
+            owner: ixs::program_id(),
+            executable: false,
+            rent_epoch: 0,
+        },
+    );
+
+    let mut ix = ixs::accept_authority(&old.pubkey(), &mallory.pubkey());
+    ix.accounts[1] = AccountMeta::new(forged, false);
+    ctx.h.run_expect_custom(
+        "accept with a forged proposal",
+        &[ix],
+        &mallory,
+        &[],
+        CONSTRAINT_SEEDS,
+    );
+    let mut ix = ixs::propose_authority(&old.pubkey(), &mallory.pubkey());
+    ix.accounts[1] = AccountMeta::new(forged, false);
+    ctx.h.run_expect_custom(
+        "propose into a non-canonical address",
+        &[ix],
+        &old,
+        &[],
+        CONSTRAINT_SEEDS,
+    );
+    assert_eq!(config_authority(&ctx), old.pubkey());
+}
+
+#[test]
+fn written_accounts_must_be_writable() {
+    let mut ctx = Ctx::new();
+    let old = ctx.authority.insecure_clone();
+    let new = funded(&mut ctx);
+
+    let mut ix = ixs::propose_authority(&old.pubkey(), &new.pubkey());
+    ix.accounts[1] = AccountMeta::new_readonly(ixs::pending_authority_pda(), false);
+    ctx.h
+        .run_expect_custom("propose, read-only PDA", &[ix], &old, &[], CONSTRAINT_MUT);
+
+    ctx.h.run_ok(
+        "propose",
+        &[ixs::propose_authority(&old.pubkey(), &new.pubkey())],
+        &old,
+        &[],
+    );
+    for (slot, label) in [
+        (0, "accept, read-only config"),
+        (1, "accept, read-only PDA"),
+        (2, "accept, read-only rent account"),
+    ] {
+        let mut ix = ixs::accept_authority(&old.pubkey(), &new.pubkey());
+        ix.accounts[slot] = AccountMeta::new_readonly(ix.accounts[slot].pubkey, false);
+        ctx.h
+            .run_expect_custom(label, &[ix], &new, &[], CONSTRAINT_MUT);
+    }
+    assert_eq!(config_authority(&ctx), old.pubkey());
+    assert_eq!(pending(&ctx), Some(new.pubkey()));
 }
 
 #[test]
