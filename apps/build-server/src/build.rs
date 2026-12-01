@@ -99,6 +99,25 @@ const BLOCKED_IDENTIFIERS: &[&str] = &[
 /// for `rustc_on_unimplemented`.
 const BLOCKED_NAME_PART: &str = "on_unimplemented";
 
+/// The attribute that turns on unstable compiler features. The platform rustc
+/// is a development build and accepts it, and an unstable feature can build a
+/// blocked name from pieces. Blocked as `feature(` in code, which covers
+/// `#![feature(..)]` and `#![cfg_attr(.., feature(..))]`; a cfg check
+/// (`feature = ".."`) stays allowed.
+const BLOCKED_LIST_WORD: &str = "feature";
+
+/// Whether `code` holds `word` as a whole word with `(` after it, across
+/// whitespace (comments are already spaces).
+fn opens_list(code: &str, word: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices(word).any(|(at, _)| {
+        let after = &code[at + word.len()..];
+        !code[..at].chars().next_back().is_some_and(is_word)
+            && !after.chars().next().is_some_and(is_word)
+            && after.trim_start().starts_with('(')
+    })
+}
+
 /// Copy of `source` with comments and string, byte and char literals replaced by
 /// a space, so the filter sees code and not prose. `None` if a comment or literal
 /// never closes: rustc would reject that anyway, and the filter can't tell what's
@@ -359,6 +378,14 @@ impl BuildService {
                 return Err(AppError::InvalidRequest(format!(
                     "Blocked pattern '{pattern}' found in {file}. \
                      Solana programs cannot use host system APIs."
+                )));
+            }
+
+            if opens_list(&code, BLOCKED_LIST_WORD) {
+                return Err(AppError::InvalidRequest(format!(
+                    "Blocked attribute '{BLOCKED_LIST_WORD}(...)' found in {file}. \
+                     Unstable compiler features are not supported here. \
+                     If it's your own function, rename it."
                 )));
             }
 
@@ -847,6 +874,25 @@ mod tests {
     }
 
     #[test]
+    fn unstable_feature_gates_are_blocked_however_they_are_spelled() {
+        for source in [
+            "#![feature(rustc_attrs)]\npub fn f() {}",
+            "#! [ feature ( rustc_attrs ) ]",
+            "#![cfg_attr(all(), feature(rustc_attrs))]",
+            "#![feature /* gap */ (rustc_attrs)]",
+            "#![r#feature(rustc_attrs)]",
+            r#"#![feature(macro_metavar_expr_concat)]
+macro_rules! m { ($a:ident, $b:ident) => { const F: &str = ${concat($a, $b)}!("/etc/hostname"); } }
+m!(inc, lude_str);"#,
+            r#"#![feature(macro_metavar_expr_concat)]
+macro_rules! m { ($a:ident, $b:ident) => { #[diagnostic::${concat($a, $b)}(label = "x")] pub trait T {} } }
+m!(on_, unimplemented);"#,
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    #[test]
     fn module_path_attributes_are_blocked() {
         for source in [
             r#"#[path = "/etc/hostname"] mod m;"#,
@@ -889,6 +935,8 @@ mod tests {
             r##"const NOTE: &str = r#"include the file"#;"##,
             "let environment = 1; let include_fee = 2; let env_name = 3; let path_len = 4;",
             "// on_unimplemented is not used here\nstruct A;",
+            "#![cfg_attr(not(feature = \"std\"), no_std)]\n#[cfg(not(feature = \"no-entrypoint\"))] struct A;",
+            "let feature_flag = 1; let features = [0u8; 2]; // a feature(x) note",
             r#"const S: &str = "diagnostic::on_unimplemented";"#,
             "fn f<'a>(x: &'a str) -> &'a str { x } const Q: char = '\\''; const N: u8 = b'x';",
         ] {

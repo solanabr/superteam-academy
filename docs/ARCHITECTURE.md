@@ -733,7 +733,8 @@ POST /build
   → X-API-Key (constant-time compare) + 512 KB body cap + exact-origin CORS
   → path/size validation — /src/*.rs only
   → source scan: reject std::process, std::fs, std::net, Command::new, proc_macro,
-    host-read macros, #[path], and on_unimplemented compiler messages
+    host-read macros, #[path], on_unimplemented compiler messages, and
+    unstable feature attributes
   → content hash → LRU cache lookup ─── hit ──► return the cached .so
   → concurrency semaphore
   → cargo-build-sbf --offline against a pre-cached crate set
