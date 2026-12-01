@@ -48,7 +48,36 @@ describe("attemptFloorMs", () => {
     expect(attemptFloorMs(1)).toBe(BACKOFF_BASE_MS);
     expect(attemptFloorMs(3)).toBe(BACKOFF_BASE_MS * 4);
     expect(attemptFloorMs(null)).toBe(0);
-    expect(attemptFloorMs(99)).toBe(BACKOFF_MAX_MS);
+    expect(attemptFloorMs(31)).toBe(BACKOFF_MAX_MS);
+  });
+
+  it("looks at a row once a day from its 32nd attempt", () => {
+    expect(attemptFloorMs(32)).toBe(24 * 60 * 60_000);
+    expect(attemptFloorMs(99)).toBe(24 * 60 * 60_000);
+  });
+});
+
+describe("a row that stays gated past 32 attempts", () => {
+  // The no-wallet shape: never failed, deferred 32 times, never resolved.
+  const gated = (lastHoursAgo: number) => ({
+    id: "no-wallet",
+    user_id: "u1",
+    action_type: "achievement",
+    reference_id: "a1",
+    payload: {},
+    retry_count: 0,
+    attempt_count: 32,
+    failed_at: null,
+    last_attempt_at: minutesAgo(lastHoursAgo * 60),
+    last_error: "no-linked-wallet",
+    resolved_at: null,
+  });
+
+  it("is picked at most once in 24 hours", () => {
+    expect(isDueForRetry(gated(23), NOW)).toBe(false);
+    expect(selectDueRows([gated(23)], { now: NOW })).toEqual([]);
+    expect(isDueForRetry(gated(24), NOW)).toBe(true);
+    expect(selectDueRows([gated(24)], { now: NOW })).toHaveLength(1);
   });
 });
 
@@ -122,7 +151,7 @@ describe("isDueForRetry", () => {
       last_attempt_at: minutesAgo(60),
     };
     expect(isDueForRetry(gated, NOW)).toBe(false);
-    expect(attemptFloorMs(40)).toBe(BACKOFF_MAX_MS);
+    expect(attemptFloorMs(40)).toBe(24 * 60 * 60_000);
   });
 
   it("does not pin a row out of the queue on an unparseable stamp", () => {

@@ -298,6 +298,12 @@ credits; pass 2 does on-chain work and needs a linked wallet. The whole pass
 defers when the platform freeze is on. `lib/dashboard/loaders.ts` runs a narrower
 quest-XP sweep for learners who never log out.
 
+A deferred row (no wallet, a closed gate, a freeze) keeps its retries; each look
+pushes the next one further out, and from the 32nd look on a row is looked at once
+a day. A capstone certificate whose deploy is still missing at its 32nd look is
+resolved with the `capstone-gate-expired` marker; a failed read never expires a
+row. The completion page's mint button runs the same gate later.
+
 ### Helius webhook → DB credit
 
 `POST /api/webhooks/helius` is the read-back path that keeps the mirror honest

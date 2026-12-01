@@ -46,6 +46,14 @@ export const BACKOFF_BASE_MS = 5 * 60 * 1000;
  *  gets looked at within a few hours rather than never. */
 export const BACKOFF_MAX_MS = 6 * 60 * 60 * 1000;
 
+/** From this many attempts on, a row that keeps deferring is looked at once a
+ *  day. The capstone gate resolves its row at this attempt instead
+ *  (lib/solana/onchain-queue.ts). */
+export const LONG_DEFERRAL_ATTEMPTS = 32;
+
+/** The once-a-day floor for a row past LONG_DEFERRAL_ATTEMPTS. */
+export const LONG_DEFERRAL_FLOOR_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Exponential backoff on FAILED attempts: 0 → due now, 1 → 5m, 2 → 20m,
  * 3 → 80m, 4 → 320m, capped at BACKOFF_MAX_MS.
@@ -71,6 +79,10 @@ export function backoffMs(retryCount: number | null): number {
 export function attemptFloorMs(attemptCount: number | null): number {
   const n = Math.max(0, attemptCount ?? 0);
   if (n === 0) return 0;
+  // A row still deferring after LONG_DEFERRAL_ATTEMPTS looks are a gate that
+  // may never open: once a day bounds its share of the drain, and the row is
+  // kept, because most deferrals have no other way back.
+  if (n >= LONG_DEFERRAL_ATTEMPTS) return LONG_DEFERRAL_FLOOR_MS;
   return Math.min(BACKOFF_BASE_MS * 2 ** (n - 1), BACKOFF_MAX_MS);
 }
 
