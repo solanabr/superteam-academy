@@ -8,11 +8,16 @@
 //! - a header from the diagnostic's level, code and the first line of its
 //!   message;
 //! - locations from the file, line and column rustc printed;
-//! - numbered source rows from the submitted source, never from rustc's rows;
+//! - numbered source rows from the submitted source; rustc's row only when the
+//!   submitted line explains all of it;
 //! - underline and label rows, `= note:` lines and `note:`/`help:` lines, one
 //!   line each and behind this module's gutter, so learner text can't add lines;
 //! - a help's suggested code only when the suggestion is in a learner file;
+//! - line breaks and control characters in rustc's text as spaces;
 //! - cargo's summary and `rustc --explain` lines, only in their exact form.
+//!
+//! A diagnostic with no location of its own shows its header only: nothing
+//! after the header can be tied to a file.
 //!
 //! Of the hidden verification file only locations are shown. A diagnostic whose
 //! primary span is there keeps its header and location and nothing else. Any
@@ -118,6 +123,12 @@ impl<'a> Sources<'a> {
         }
     }
 
+    /// Whether rustc's `printed` path is a submitted learner file.
+    fn is_learner_file(&self, printed: &str) -> bool {
+        let path = submitted_path(printed);
+        path != HIDDEN_FILE && self.by_path.contains_key(path.as_str())
+    }
+
     /// Line `number` (1-based) of a submitted learner file, as printed by rustc
     /// (`src/lib.rs`). None for the hidden file and for any file not submitted.
     fn line(&mut self, printed: &str, number: u32) -> Option<&'a str> {
@@ -161,8 +172,23 @@ fn one_line(text: &str, max: usize) -> String {
         .next()
         .unwrap_or_default()
         .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
+                ' '
+            } else {
+                c
+            }
+        })
         .take(max)
         .collect()
+}
+
+/// `text` cut to `max` characters.
+fn cut(text: String, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => text[..at].to_string(),
+        None => text,
+    }
 }
 
 fn indent(line: &str) -> usize {
@@ -212,7 +238,16 @@ fn render_block<'a>(
     }];
 
     // Lines indented at least this far continue the text above them.
-    let mut continuation = Some(header.get(3).map_or(0, |m| m.start()));
+    let text_start = header.get(3).map_or(0, |m| m.start());
+    let first = lines
+        .iter()
+        .position(|line| !line.trim().is_empty() && indent(line) < text_start);
+    if first.is_none_or(|at| location(lines, at).is_none()) {
+        // No location of its own: nothing after the header can be tied to a
+        // file, so none of it is shown.
+        return rows;
+    }
+    let mut continuation = Some(text_start);
     let mut primary: Option<&str> = None;
     let mut in_child = false;
     // A child with no location of its own draws a suggestion for the primary file.
@@ -309,13 +344,20 @@ fn render_block<'a>(
             let prefix = &source[1];
             let shown = source.get(2).map_or("", |m| m.as_str());
             let text = if in_child && !child_located {
-                // A suggestion drawn on the primary (learner) file: its row
-                // shows the suggested code.
-                Some(one_line(shown, MAX_ROW_CHARS))
+                // A suggestion drawn on the primary file: its row shows the
+                // suggested code, so only for a learner file.
+                section
+                    .is_some_and(|file| sources.is_learner_file(file))
+                    .then(|| one_line(shown, MAX_ROW_CHARS))
             } else {
                 section
                     .and_then(|file| sources.line(file, number))
-                    .map(|text| source_text(shown, &text.replace('\t', "    ")))
+                    .map(|text| {
+                        cut(
+                            source_text(shown, &text.replace('\t', "    ")),
+                            MAX_ROW_CHARS,
+                        )
+                    })
             };
             skip_marks = text.is_none();
             match text {
@@ -328,6 +370,10 @@ fn render_block<'a>(
 
         if let Some(suggestion) = suggestion_regex().captures(line) {
             let (prefix, sign) = (&suggestion[1], &suggestion[2]);
+            skip_marks = !section.is_some_and(|file| sources.is_learner_file(file));
+            if skip_marks {
+                continue;
+            }
             match suggestion
                 .get(3)
                 .map(|m| one_line(m.as_str(), MAX_ROW_CHARS))
@@ -598,6 +644,55 @@ mod tests {
                 "error: could not compile `academy-program` (lib) due to 1 previous error",
             ],
         );
+    }
+
+    // A label that holds a line break: rustc prints the text after it at
+    // column 0, where `error: y` reads as a new diagnostic with no location.
+    // The harness help after it must not count as the learner's. The scan
+    // refuses this source; the text is safe without the scan too.
+    #[test]
+    fn a_label_that_starts_a_new_line_shows_no_harness_text() {
+        let text = render_output(
+            fixture!("label_forged_header", "stderr.txt"),
+            &with_harness(
+                fixture!("label_forged_header", "lib.rs"),
+                fixture!("label_forged_header", "_verify.rs"),
+            ),
+            false,
+        );
+        assert_hides(
+            &text,
+            &[
+                "HX",
+                "needs(",
+                "required by a bound",
+                "leading `&`-reference",
+            ],
+        );
+        assert_shows(
+            &text,
+            &[
+                "error[E0277]: the trait bound `&Circle: Shape` is not satisfied\n --> src/_verify.rs:4:11\n",
+                HIDDEN_SOURCE_NOTE,
+                "\nerror: y\n\nFor more information",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_with_no_location_shows_its_header_only() {
+        let stderr = "error: y\n  |     |\n  |     required by a bound\n  |\n  = help: z\nhelp: w\n  |\n4 -     a\n4 +     b\n  |\n";
+        let text = render_output(stderr, &with_harness("fn a() {}\n", "// HX\n"), false);
+        assert_eq!(text, "error: y\n\n");
+    }
+
+    #[test]
+    fn line_breaks_and_control_characters_in_a_label_become_spaces() {
+        assert_eq!(
+            one_line("a\u{2028}b\u{2029}c\u{85}d\re\u{1b}f", 50),
+            "a b c d e f"
+        );
+        assert_eq!(one_line("x\ny", 50), "x");
     }
 
     // (b) A learner-file error whose help points into the harness.

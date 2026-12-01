@@ -93,6 +93,12 @@ const BLOCKED_IDENTIFIERS: &[&str] = &[
     "path",
 ];
 
+/// Part of a name that sets compiler message text. rustc prints an
+/// `on_unimplemented` label as written, so a line break in it would start a line
+/// of the learner's choosing in the compiler output. Matched inside a name too,
+/// for `rustc_on_unimplemented`.
+const BLOCKED_NAME_PART: &str = "on_unimplemented";
+
 /// Copy of `source` with comments and string, byte and char literals replaced by
 /// a space, so the filter sees code and not prose. `None` if a comment or literal
 /// never closes: rustc would reject that anyway, and the filter can't tell what's
@@ -356,9 +362,16 @@ impl BuildService {
                 )));
             }
 
-            let identifier = code
-                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .find(|word| BLOCKED_IDENTIFIERS.contains(word));
+            let words = || code.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+            if let Some(name) = words().find(|word| word.contains(BLOCKED_NAME_PART)) {
+                return Err(AppError::InvalidRequest(format!(
+                    "Blocked name '{name}' found in {file}. \
+                     Custom compiler messages are not supported here. \
+                     If it's your own name, rename it."
+                )));
+            }
+
+            let identifier = words().find(|word| BLOCKED_IDENTIFIERS.contains(word));
             if let Some(identifier) = identifier {
                 return Err(AppError::InvalidRequest(format!(
                     "Blocked name '{identifier}' found in {file}. \
@@ -801,6 +814,39 @@ mod tests {
     }
 
     #[test]
+    fn compiler_message_attributes_are_blocked_however_they_are_spelled() {
+        for source in [
+            r#"#[diagnostic::on_unimplemented(label = "x")] pub trait T {}"#,
+            r#"# [ diagnostic :: on_unimplemented ( label = "x" ) ] pub trait T {}"#,
+            r#"#[cfg_attr(all(), diagnostic::on_unimplemented(label = "x"))] pub trait T {}"#,
+            r#"#[diagnostic::r#on_unimplemented(label = "x")] pub trait T {}"#,
+            r#"macro_rules! m { ($a:ident, $b:ident) => { #[$a::$b(label = "x")] pub trait T {} } } m!(diagnostic, on_unimplemented);"#,
+            r#"#![feature(rustc_attrs)] #[rustc_on_unimplemented(label = "x")] pub trait T {}"#,
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    // rustc prints an `on_unimplemented` label as written, so a line break in it
+    // starts a line of the learner's choosing at column 0. Both fixtures were
+    // built with the real toolchain.
+    #[test]
+    fn the_label_line_break_fixtures_are_refused_before_the_build() {
+        for source in [
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/diagnostics/label_forged_header/lib.rs"
+            )),
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/diagnostics/label_fake_rows/lib.rs"
+            )),
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    #[test]
     fn module_path_attributes_are_blocked() {
         for source in [
             r#"#[path = "/etc/hostname"] mod m;"#,
@@ -842,6 +888,8 @@ mod tests {
             r#"const NOTE: &str = "include this env! macro, path = x";"#,
             r##"const NOTE: &str = r#"include the file"#;"##,
             "let environment = 1; let include_fee = 2; let env_name = 3; let path_len = 4;",
+            "// on_unimplemented is not used here\nstruct A;",
+            r#"const S: &str = "diagnostic::on_unimplemented";"#,
             "fn f<'a>(x: &'a str) -> &'a str { x } const Q: char = '\\''; const N: u8 = b'x';",
         ] {
             assert!(!is_blocked(source), "should allow: {source}");

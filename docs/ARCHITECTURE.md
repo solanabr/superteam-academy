@@ -732,7 +732,8 @@ The pipeline:
 POST /build
   → X-API-Key (constant-time compare) + 512 KB body cap + exact-origin CORS
   → path/size validation — /src/*.rs only
-  → source scan: reject std::process, std::fs, std::net, Command::new, proc_macro
+  → source scan: reject std::process, std::fs, std::net, Command::new, proc_macro,
+    host-read macros, #[path], and on_unimplemented compiler messages
   → content hash → LRU cache lookup ─── hit ──► return the cached .so
   → concurrency semaphore
   → cargo-build-sbf --offline against a pre-cached crate set
@@ -763,8 +764,8 @@ and `message` is at most 300 characters. `stderr` is compiler text that the serv
 rebuilds from rustc's output (`apps/build-server/src/rendered.rs`). For each diagnostic it
 holds the header, the locations, and source rows taken from the submitted files. Labels,
 notes and helps are kept as one line each, and a suggested change only when it is in a
-learner file. Cargo's summary lines are kept too. Of the hidden verification file, only
-locations appear. The text and the diagnostics are read from the first 256 KB of
+learner file. Cargo's summary lines are kept too. A diagnostic with no location shows
+its header only. Of the hidden verification file, only locations appear. The text and the diagnostics are read from the first 256 KB of
 compiler output.
 
 Defense in depth: SBF is the compile target, so the output cannot touch the host
