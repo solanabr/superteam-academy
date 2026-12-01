@@ -66,6 +66,7 @@ vi.mock("@/lib/gamification/celebration", () => ({ celebrate: h.celebrate }));
 // POST status the save route returns; GET (existing-deployment check) always
 // reports "not deployed" so the panel starts in its ready state.
 let postStatus = 200;
+let postBody: Record<string, unknown> = {};
 
 function renderPanel() {
   return render(
@@ -91,6 +92,7 @@ beforeEach(() => {
   });
   h.celebrate.mockClear();
   postStatus = 200;
+  postBody = {};
   localStorage.clear();
   sessionStorage.clear();
   vi.stubGlobal(
@@ -102,7 +104,7 @@ beforeEach(() => {
       return {
         ok: postStatus >= 200 && postStatus < 300,
         status: postStatus,
-        json: async () => ({}),
+        json: async () => postBody,
       };
     })
   );
@@ -126,6 +128,49 @@ describe("DeployPanel — save outcome after a successful deploy", () => {
       )
     ).toBe(true);
   });
+
+  it("celebrates once the deploy is recorded, not before", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+
+    await screen.findByText("Deployment recorded");
+    expect(h.celebrate).toHaveBeenCalledTimes(1);
+    expect(h.celebrate).toHaveBeenCalledWith("deploy-success");
+  });
+
+  it("does not celebrate a deploy the server refused", async () => {
+    postStatus = 400;
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't record this deployment"
+      )
+    );
+    expect(h.celebrate).not.toHaveBeenCalled();
+  });
+
+  it.each(["key_bound_elsewhere", "program_claimed_elsewhere"])(
+    "says a %s deploy is recorded for another account, with no retry",
+    async (code) => {
+      postStatus = 409;
+      postBody = { error: "x", code };
+      renderPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Recorded for another account"
+        )
+      );
+      expect(
+        screen.queryByRole("button", { name: "Retry saving" })
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).not.toHaveTextContent("Deploy again");
+      expect(h.celebrate).not.toHaveBeenCalled();
+    }
+  );
 
   it("surfaces a 400 verification rejection instead of swallowing it", async () => {
     postStatus = 400;

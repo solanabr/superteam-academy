@@ -889,6 +889,7 @@
       "addressCopied": "¡Copiado!",
       "rateLimitedRetryAfter": "El faucet de devnet está limitado. Inténtalo en {seconds}s, o usa el faucet web.",
       "required": "Necesario para este despliegue",
+      "suggested": "Saldo sugerido",
       "shortfall": "Todavía falta",
       "openFaucet": "Abrir faucet",
       "faucetToast": "Dirección copiada — pégala en el faucet.",
@@ -897,7 +898,7 @@
     "deployment": {
       "deployToDevnet": "Desplegar en Devnet",
       "deploying": "Desplegando...",
-      "description": "Despliega tu programa compilado en Solana Devnet. Requiere ~2 SOL.",
+      "description": "Despliega tu programa compilado en Solana Devnet. El alquiler y las comisiones se pagan en SOL de prueba.",
       "createBuffer": "Crear cuenta buffer",
       "uploadChunks": "Subir datos del programa",
       "finalize": "Finalizar despliegue",
@@ -936,6 +937,8 @@
       "recorded": "Despliegue registrado",
       "notRecordedTitle": "El despliegue aún no se ha registrado",
       "notRecordedBody": "Tu programa está activo en Devnet, pero no pudimos guardarlo en tu cuenta, y tu credencial final necesita este registro. Inténtalo de nuevo.",
+      "takenTitle": "Registrado en otra cuenta",
+      "takenBody": "Tu programa se desplegó, pero esta clave de laboratorio o este programa pertenece a otra cuenta, así que no se puede registrar en la tuya.",
       "rejectedTitle": "No se pudo registrar este despliegue",
       "rejectedBody": "Tu programa se desplegó, pero no se pudo registrar en tu cuenta. Normalmente esto significa que la clave del laboratorio de este navegador no es la que lo desplegó. Despliega de nuevo para registrarlo.",
       "retry": "Reintentar registro"

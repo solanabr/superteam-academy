@@ -202,7 +202,7 @@ export function WalletFundingCard({
         <dl className="grid grid-cols-3 gap-2 text-sm">
           <div>
             <dt className="font-mono text-[10px] uppercase tracking-wide text-text-3">
-              {t("required")}
+              {requiredLamports !== undefined ? t("required") : t("suggested")}
             </dt>
             <dd className="font-semibold">{targetSol.toFixed(2)} SOL</dd>
           </div>

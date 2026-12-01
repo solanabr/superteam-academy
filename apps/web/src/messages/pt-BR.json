@@ -889,6 +889,7 @@
       "addressCopied": "Copiado!",
       "rateLimitedRetryAfter": "O faucet da devnet está limitado. Tente de novo em {seconds}s, ou use o faucet web.",
       "required": "Necessário para este deploy",
+      "suggested": "Saldo sugerido",
       "shortfall": "Ainda falta",
       "openFaucet": "Abrir torneira",
       "faucetToast": "Endereço copiado — cole na torneira.",
@@ -897,7 +898,7 @@
     "deployment": {
       "deployToDevnet": "Deploy na Devnet",
       "deploying": "Fazendo deploy...",
-      "description": "Faça o deploy do seu programa compilado na Solana Devnet. Requer ~2 SOL.",
+      "description": "Faça o deploy do seu programa compilado na Solana Devnet. O aluguel e as taxas são pagos em SOL de teste.",
       "createBuffer": "Criar conta buffer",
       "uploadChunks": "Enviar dados do programa",
       "finalize": "Finalizar deploy",
@@ -936,6 +937,8 @@
       "recorded": "Deploy registrado",
       "notRecordedTitle": "Deploy ainda não registrado",
       "notRecordedBody": "Seu programa está no ar na Devnet, mas não conseguimos salvá-lo na sua conta — e sua credencial final precisa desse registro. Tente novamente.",
+      "takenTitle": "Registrado em outra conta",
+      "takenBody": "Seu programa foi publicado, mas esta chave de laboratório ou este programa pertence a outra conta, então não pode ser registrado na sua.",
       "rejectedTitle": "Não foi possível registrar este deploy",
       "rejectedBody": "Seu programa foi implantado, mas não pôde ser registrado na sua conta. Isso normalmente significa que a chave do laboratório neste navegador não é a chave que fez o deploy. Faça o deploy de novo para registrá-lo.",
       "retry": "Tentar registrar de novo"

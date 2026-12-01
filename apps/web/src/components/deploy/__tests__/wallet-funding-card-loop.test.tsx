@@ -89,6 +89,22 @@ describe("WalletFundingCard — balance reads are bounded", () => {
     expect(h.getBalance.mock.calls.length).toBeLessThanOrEqual(2);
   });
 
+  it("calls the amount a suggestion until a deploy estimate exists", async () => {
+    const { rerender } = renderCard();
+    await screen.findByText("Fund Your Wallet");
+    expect(screen.getByText("Suggested balance")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Needed for this deploy")
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <WalletFundingCard requiredLamports={10_000_000} />
+      </NextIntlClientProvider>
+    );
+    expect(screen.getByText("Needed for this deploy")).toBeInTheDocument();
+  });
+
   it("reads the balance of the lab key in this browser", async () => {
     renderCard();
     await screen.findByText("Fund Your Wallet");

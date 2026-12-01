@@ -67,6 +67,24 @@ export const DeploySaveStatus = forwardRef<
     );
   }
 
+  // The lab key or the program belongs to another account: no retry or
+  // redeploy here records it.
+  if (status === "taken") {
+    return (
+      <div
+        ref={ref}
+        role="alert"
+        tabIndex={-1}
+        className="space-y-1 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 outline-none focus-visible:ring-2 focus-visible:ring-yellow-500"
+      >
+        <p className="text-sm font-semibold text-yellow-600 dark:text-yellow-500">
+          {t("takenTitle")}
+        </p>
+        <p className="text-xs text-muted-foreground">{t("takenBody")}</p>
+      </div>
+    );
+  }
+
   // retryable | rejected — un-recorded deploy. Alert + focusable retry surface.
   const isRejected = status === "rejected";
   return (

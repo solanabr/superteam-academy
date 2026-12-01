@@ -192,7 +192,11 @@ export function DeployPanel({
   // the learner (and screen readers) can't miss that the credential-gated
   // record didn't land.
   useEffect(() => {
-    if (saveStatus === "retryable" || saveStatus === "rejected") {
+    if (
+      saveStatus === "retryable" ||
+      saveStatus === "rejected" ||
+      saveStatus === "taken"
+    ) {
       saveErrorRef.current?.focus();
     }
   }, [saveStatus]);
@@ -488,7 +492,12 @@ export function DeployPanel({
         },
         {
           onStatus: (status) => {
-            if (mountedRef.current) setSaveStatus(status);
+            if (!mountedRef.current) return;
+            setSaveStatus(status);
+            // Medium celebration — a recorded devnet deploy is one of the two
+            // confetti-worthy milestones (LX-B11); respects
+            // prefers-reduced-motion. Not before: a refused save is no win.
+            if (status === "saved") celebrate("deploy-success");
           },
           isCancelled: () => saveCancelledRef.current || !mountedRef.current,
         }
@@ -532,10 +541,6 @@ export function DeployPanel({
         durationMs: deployResult.durationMs,
         totalChunks: deployResult.totalChunks,
       });
-
-      // Medium celebration — a successful devnet deploy is one of the two
-      // confetti-worthy milestones (LX-B11); respects prefers-reduced-motion.
-      celebrate("deploy-success");
 
       // Notify challenge runner that deployment is complete (enables submit)
       window.dispatchEvent(new CustomEvent("superteam:deploy-complete"));
