@@ -1,0 +1,65 @@
+import type { IncomingMessage } from "node:http";
+import { beforeAll, describe, expect, it } from "vitest";
+import { ImageOptimizerCache } from "next/dist/server/image-optimizer";
+import { imageConfigDefault } from "next/dist/shared/lib/image-config";
+import type { NextConfigComplete } from "next/dist/server/config-shared";
+import { CONTENT_BLOB_BASE_URL } from "@/lib/content/blob-store.mjs";
+
+// /_next/image bills each source URL, width, quality and format once. These
+// run Next's own request check against our config, so a pattern that lets a
+// caller name new sources fails here, not on the invoice.
+let nextConfig: NextConfigComplete;
+
+beforeAll(async () => {
+  const { default: config } = (await import("../../../next.config.mjs")) as {
+    default: { images: Partial<NextConfigComplete["images"]> };
+  };
+  nextConfig = {
+    images: { ...imageConfigDefault, ...config.images },
+  } as NextConfigComplete;
+});
+
+function check(url: string, q = "75"): string | undefined {
+  const result = ImageOptimizerCache.validateParams(
+    { headers: {} } as IncomingMessage,
+    { url, w: "640", q },
+    nextConfig,
+    false
+  );
+  return "errorMessage" in result ? result.errorMessage : undefined;
+}
+
+const THUMBNAIL = `${CONTENT_BLOB_BASE_URL}/content/${"a".repeat(64)}.webp`;
+
+describe("image optimizer sources", () => {
+  it.each([
+    ["a course thumbnail", THUMBNAIL],
+    ["a public/ file", "/cover.png"],
+    [
+      "a teach-preview image",
+      "/api/teach/preview/12/assets/courses%2Fx%2Fa.png",
+    ],
+  ])("accepts %s", (_label, url) => {
+    expect(check(url)).toBeUndefined();
+  });
+
+  it.each([
+    ["a thumbnail with a query string", `${THUMBNAIL}?v=1`],
+    ["a public/ file with a query string", "/cover.png?v=1"],
+    ["another path on the blob store", `${CONTENT_BLOB_BASE_URL}/other/a.webp`],
+    [
+      "another Supabase project",
+      "https://abcdefghijklmnop.supabase.co/storage/v1/object/public/x/a.png",
+    ],
+    ["a Google-hosted image", "https://lh3.googleusercontent.com/a/abc=s4000"],
+    ["a GitHub avatar", "https://avatars.githubusercontent.com/u/1?v=4"],
+    ["Arweave", "https://arweave.net/abc"],
+  ])("refuses %s", (_label, url) => {
+    expect(check(url)).toBe('"url" parameter is not allowed');
+  });
+
+  it("accepts one quality only", () => {
+    expect(check(THUMBNAIL, "75")).toBeUndefined();
+    expect(check(THUMBNAIL, "74")).toMatch(/"q" parameter \(quality\)/);
+  });
+});

@@ -197,16 +197,19 @@ const nextConfig = {
     // 30 days. Content images are content-addressed (new bytes, new URL),
     // and a short TTL multiplies Vercel image-optimization billing.
     minimumCacheTTL: 2592000,
+    // Each source URL, width, quality and format is its own transformation.
+    // Only files we ship go through the optimizer, with no query string and
+    // one quality, so a caller can't mint new sources. Avatar hosts serve any
+    // number of URLs, so avatars render with `unoptimized`.
+    qualities: [75],
+    localPatterns: [{ pathname: "/**", search: "" }],
     remotePatterns: [
-      { protocol: "https", hostname: "lh3.googleusercontent.com" },
-      { protocol: "https", hostname: "avatars.githubusercontent.com" },
-      { protocol: "https", hostname: "arweave.net" },
-      { protocol: "https", hostname: "*.supabase.co" },
       // Course thumbnails go through next/image.
       {
         protocol: "https",
         hostname: new URL(CONTENT_BLOB_BASE_URL).hostname,
         pathname: "/content/**",
+        search: "",
       },
     ],
   },
