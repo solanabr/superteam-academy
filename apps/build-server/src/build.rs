@@ -51,10 +51,20 @@ const COMPILER_ENV_ALLOWLIST: &[&str] = &[
     "LC_ALL",
 ];
 
+/// Compiler flags for the SBF target, set here and in the Dockerfile's template
+/// prebuild so the warm target's fingerprints match. `-Zallow-features=` lets
+/// no unstable feature through.
+const SBF_RUSTFLAGS: (&str, &str) = (
+    "CARGO_TARGET_SBPF_SOLANA_SOLANA_RUSTFLAGS",
+    "-Zallow-features=",
+);
+
 fn compiler_env(parent: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
-    parent
+    let mut env: Vec<(String, String)> = parent
         .filter(|(name, _)| COMPILER_ENV_ALLOWLIST.contains(&name.as_str()))
-        .collect()
+        .collect();
+    env.push((SBF_RUSTFLAGS.0.to_string(), SBF_RUSTFLAGS.1.to_string()));
+    env
 }
 
 const BLOCKED_PATTERNS: &[&str] = &[
@@ -91,6 +101,7 @@ const BLOCKED_IDENTIFIERS: &[&str] = &[
     "include_str",
     "include_bytes",
     "path",
+    "debugger_visualizer",
 ];
 
 /// Part of a name that sets compiler message text. rustc prints an
@@ -393,8 +404,7 @@ impl BuildService {
             if opens_list(&code, BLOCKED_LIST_WORD) {
                 return Err(AppError::InvalidRequest(format!(
                     "Blocked attribute '{BLOCKED_LIST_WORD}(...)' found in {file}. \
-                     Unstable compiler features are not supported here. \
-                     If it's your own function, rename it."
+                     Unstable compiler features are not supported here."
                 )));
             }
 
@@ -993,8 +1003,76 @@ struct A;"#
         .map(|(k, v)| (k.to_string(), v.to_string()));
         let kept = compiler_env(parent.into_iter());
         let names: Vec<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(names, ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME"]);
+        assert_eq!(
+            names,
+            [
+                "PATH",
+                "HOME",
+                "CARGO_HOME",
+                "RUSTUP_HOME",
+                "CARGO_TARGET_SBPF_SOLANA_SOLANA_RUSTFLAGS"
+            ]
+        );
         assert!(kept.iter().all(|(_, v)| v != "dummy-marker"));
+    }
+
+    #[test]
+    fn the_compiler_refuses_feature_gates_whatever_the_parent_sets() {
+        let parent = [
+            ("PATH", "/bin"),
+            ("CARGO_TARGET_SBPF_SOLANA_SOLANA_RUSTFLAGS", "--cfg x"),
+            ("RUSTFLAGS", "--cfg x"),
+            ("CARGO_ENCODED_RUSTFLAGS", "--cfg x"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let kept = compiler_env(parent.into_iter());
+        let flags: Vec<&str> = kept
+            .iter()
+            .filter(|(k, _)| k.contains("RUSTFLAGS"))
+            .map(|(k, v)| {
+                assert_eq!(k, "CARGO_TARGET_SBPF_SOLANA_SOLANA_RUSTFLAGS");
+                v.as_str()
+            })
+            .collect();
+        assert_eq!(flags, ["-Zallow-features="]);
+    }
+
+    // The image prebuilds the template with the same flags, so the warm target's
+    // fingerprints match and only the learner's crate compiles per build.
+    #[test]
+    fn the_image_prebuilds_the_template_with_the_same_compiler_flags() {
+        let dockerfile = include_str!("../Dockerfile");
+        let prebuild = format!(
+            "RUN {}={} cargo-build-sbf --tools-version v1.54 --manifest-path programs/Cargo.toml",
+            "CARGO_TARGET_SBPF_SOLANA_SOLANA_RUSTFLAGS", "-Zallow-features="
+        );
+        assert!(
+            dockerfile.contains(&prebuild),
+            "Dockerfile lacks: {prebuild}"
+        );
+    }
+
+    #[test]
+    fn debugger_visualizer_files_are_blocked() {
+        for source in [
+            r#"#![debugger_visualizer(gdb_script_file = "/etc/hostname")]"#,
+            r#"#![debugger_visualizer(natvis_file = "/etc/hostname")]"#,
+            r#"#![cfg_attr(all(), debugger_visualizer(gdb_script_file = "/etc/hostname"))]"#,
+        ] {
+            assert!(is_blocked(source), "should block: {source}");
+        }
+    }
+
+    #[test]
+    fn the_feature_refusal_names_the_attribute_only() {
+        let refusal = BuildService::check_blocked_patterns(&make_files(&[(
+            "/src/lib.rs",
+            "#![feature(rustc_attrs)]",
+        )]))
+        .unwrap_err()
+        .to_string();
+        assert!(refusal.contains("Unstable compiler features are not supported here."));
+        assert!(!refusal.contains("rename"), "{refusal}");
     }
 
     #[test]

@@ -58,7 +58,9 @@ RUN cargo --version && command -v cargo-build-sbf && solana --version
 # the academy user lands it in the image, so the read-only-rootfs runtime finds
 # the toolchain already present and never attempts an on-demand fetch.
 COPY --chown=academy:academy programs/ programs/
-RUN cargo-build-sbf --tools-version v1.54 --manifest-path programs/Cargo.toml
+# The compiler flags match SBF_RUSTFLAGS in src/build.rs, so the prebuilt target
+# stays warm for learner builds.
+RUN CARGO_TARGET_SBPF_SOLANA_SOLANA_RUSTFLAGS=-Zallow-features= cargo-build-sbf --tools-version v1.54 --manifest-path programs/Cargo.toml
 
 # Copy server binary LAST (code changes don't bust toolchain cache)
 COPY --chown=academy:academy --from=builder /build/target/release/academy-build-server .
