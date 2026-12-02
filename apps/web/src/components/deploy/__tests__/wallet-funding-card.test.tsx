@@ -92,6 +92,17 @@ describe("WalletFundingCard", () => {
     expect(await screen.findByText("1.25 SOL")).toBeInTheDocument();
   });
 
+  it("needs nothing more once the balance is ready, without an estimate", async () => {
+    h.balanceLamports = 4.98 * LAMPORTS_PER_SOL;
+    renderCard();
+    expect(
+      await screen.findByText("Ready for deployment!")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Still needed").nextElementSibling
+    ).toHaveTextContent("0.00 SOL");
+  });
+
   it("copies the full address", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
