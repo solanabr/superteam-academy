@@ -172,6 +172,48 @@ describe("DeployPanel — save outcome after a successful deploy", () => {
     }
   );
 
+  it("keeps the taken state after a reload, with no retry", async () => {
+    postStatus = 409;
+    postBody = { error: "x", code: "key_bound_elsewhere" };
+    const first = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Recorded for another account"
+      )
+    );
+    first.unmount();
+
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Recorded for another account"
+      )
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry saving" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers the retry for a cached deploy refused for another account", async () => {
+    localStorage.setItem(
+      `deploy-result-${LAB_KEY.toBase58().slice(0, 8)}-solana-101-lesson-1`,
+      JSON.stringify({
+        programId: PROGRAM_ID,
+        totalChunks: 0,
+        durationMs: 0,
+        rentLamports: 0,
+        takenBy: "user-2",
+      })
+    );
+    renderPanel();
+
+    await screen.findByRole("button", { name: "Retry saving" });
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "Recorded for another account"
+    );
+  });
+
   it("surfaces a 400 verification rejection instead of swallowing it", async () => {
     postStatus = 400;
     renderPanel();

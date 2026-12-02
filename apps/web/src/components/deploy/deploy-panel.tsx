@@ -100,6 +100,27 @@ const REQUEST_SUBMIT_EVENT = "superteam:request-submit";
 /** Analytics label for the deploy's signer: always the lab key. */
 const SIGNER_KIND = "lab";
 
+/**
+ * The deploy result cached in localStorage, scoped by lab key. `takenBy` is the
+ * account whose save the server refused because the key or the program belongs
+ * to another account.
+ */
+interface CachedDeployResult {
+  programId: string;
+  totalChunks: number;
+  durationMs: number;
+  rentLamports: number;
+  takenBy?: string;
+}
+
+function deployResultKey(
+  walletPrefix: string,
+  courseSlug: string,
+  lessonId: string
+): string {
+  return `deploy-result-${walletPrefix}-${courseSlug}-${lessonId}`;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -290,26 +311,28 @@ export function DeployPanel({
   useEffect(() => {
     let cancelled = false;
 
-    function readCachedResult(): DeployResult | null {
+    function readCachedResult(): {
+      result: DeployResult;
+      takenBy: string | null;
+    } | null {
       try {
-        const key = walletPrefix
-          ? `deploy-result-${walletPrefix}-${courseSlug}-${lessonId}`
+        const raw = walletPrefix
+          ? localStorage.getItem(
+              deployResultKey(walletPrefix, courseSlug, lessonId)
+            )
           : null;
-        const raw = key ? localStorage.getItem(key) : null;
         if (!raw) return null;
-        const parsed = JSON.parse(raw) as {
-          programId: string;
-          totalChunks: number;
-          durationMs: number;
-          rentLamports: number;
-        };
+        const parsed = JSON.parse(raw) as CachedDeployResult;
         if (!parsed.programId) return null;
         return {
-          programId: parsed.programId,
-          programIdPubkey: new PublicKey(parsed.programId),
-          totalChunks: parsed.totalChunks,
-          durationMs: parsed.durationMs,
-          rentLamports: parsed.rentLamports,
+          result: {
+            programId: parsed.programId,
+            programIdPubkey: new PublicKey(parsed.programId),
+            totalChunks: parsed.totalChunks,
+            durationMs: parsed.durationMs,
+            rentLamports: parsed.rentLamports,
+          },
+          takenBy: typeof parsed.takenBy === "string" ? parsed.takenBy : null,
         };
       } catch {
         return null;
@@ -339,8 +362,8 @@ export function DeployPanel({
       if (serverProgramId) {
         // Recorded. Reuse cached stats when they describe the same program.
         setResult(
-          cached && cached.programId === serverProgramId
-            ? cached
+          cached && cached.result.programId === serverProgramId
+            ? cached.result
             : {
                 programId: serverProgramId,
                 programIdPubkey: new PublicKey(serverProgramId),
@@ -358,9 +381,12 @@ export function DeployPanel({
       if (cached) {
         // The on-chain deploy really happened (we cached its result), but no
         // server row exists — show it, but as UN-RECORDED with a retry, never
-        // silently "done".
-        setResult(cached);
-        setSaveStatus("retryable");
+        // silently "done". A save this account already had refused as taken
+        // stays taken: a retry cannot change that answer.
+        setResult(cached.result);
+        setSaveStatus(
+          userId && cached.takenBy === userId ? "taken" : "retryable"
+        );
         setPanelState("success");
         window.dispatchEvent(new CustomEvent("superteam:deploy-complete"));
       }
@@ -370,7 +396,7 @@ export function DeployPanel({
     return () => {
       cancelled = true;
     };
-  }, [lessonId, courseId, courseSlug, walletPrefix]);
+  }, [lessonId, courseId, courseSlug, walletPrefix, userId]);
 
   // Check for a saved deploy once the lab key is known.
   //
@@ -463,6 +489,27 @@ export function DeployPanel({
     };
   }, [walletPrefix, courseId, lessonId, shortfallSol]);
 
+  // Marks the cached deploy result as refused for this account, so a reload
+  // shows the taken state instead of offering a retry that cannot succeed.
+  const rememberTaken = useCallback(
+    (programId: string) => {
+      if (!walletPrefix || !userId) return;
+      try {
+        const key = deployResultKey(walletPrefix, courseSlug, lessonId);
+        const raw = localStorage.getItem(key);
+        const cached = raw ? (JSON.parse(raw) as CachedDeployResult) : null;
+        if (!cached || cached.programId !== programId) return;
+        localStorage.setItem(
+          key,
+          JSON.stringify({ ...cached, takenBy: userId })
+        );
+      } catch {
+        // non-critical: the next load offers the retry again
+      }
+    },
+    [walletPrefix, userId, courseSlug, lessonId]
+  );
+
   // Persist the deploy to the server (source of truth for the credential
   // gate), retrying transient failures with backoff and surfacing the outcome
   // via saveStatus. Also used by the manual "retry saving" affordance.
@@ -494,6 +541,7 @@ export function DeployPanel({
           onStatus: (status) => {
             if (!mountedRef.current) return;
             setSaveStatus(status);
+            if (status === "taken") rememberTaken(deployResult.programId);
             // Medium celebration — a recorded devnet deploy is one of the two
             // confetti-worthy milestones (LX-B11); respects
             // prefers-reduced-motion. Not before: a refused save is no win.
@@ -503,7 +551,7 @@ export function DeployPanel({
         }
       );
     },
-    [lessonId, courseId, signer, userId]
+    [lessonId, courseId, signer, userId, rememberTaken]
   );
 
   // Save program ID on success
@@ -523,7 +571,7 @@ export function DeployPanel({
             deployResult.programId
           );
           localStorage.setItem(
-            `deploy-result-${walletPrefix}-${courseSlug}-${lessonId}`,
+            deployResultKey(walletPrefix, courseSlug, lessonId),
             JSON.stringify({
               programId: deployResult.programId,
               totalChunks: deployResult.totalChunks,
