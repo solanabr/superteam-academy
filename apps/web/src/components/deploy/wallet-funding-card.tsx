@@ -184,8 +184,13 @@ export function WalletFundingCard({
     (requiredLamports !== undefined
       ? balance >= targetSol
       : balance >= TARGET_SOL - 0.5); // ~4.5 SOL is enough
-  const shortfall =
-    balance !== null ? Math.max(targetSol - balance, 0) : targetSol;
+  // Nothing is still needed once the card says ready: without an estimate,
+  // "ready" starts half a SOL below the suggested balance.
+  const shortfall = isReady
+    ? 0
+    : balance !== null
+      ? Math.max(targetSol - balance, 0)
+      : targetSol;
 
   return (
     <Card className="border-2 border-[color:var(--ink-line)]">
