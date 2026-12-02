@@ -12,13 +12,35 @@ export type SaveStatus =
   | "retrying"
   | "saved"
   | "retryable"
-  | "rejected";
+  | "rejected"
+  /** The lab key or the program belongs to another account (409). */
+  | "taken";
 
 /** Terminal outcome of a save (excludes the in-flight "saving"/"retrying"). */
 export type SaveOutcome = Extract<
   SaveStatus,
-  "saved" | "retryable" | "rejected"
+  "saved" | "retryable" | "rejected" | "taken"
 >;
+
+/** The 409 codes of a lab key or program bound to another account. */
+const TAKEN_CODES = new Set([
+  "key_bound_elsewhere",
+  "program_claimed_elsewhere",
+]);
+
+async function isTaken(res: Response): Promise<boolean> {
+  if (res.status !== 409) return false;
+  try {
+    const body: unknown = await res.json();
+    const code =
+      typeof body === "object" && body !== null
+        ? (body as { code?: unknown }).code
+        : undefined;
+    return typeof code === "string" && TAKEN_CODES.has(code);
+  } catch {
+    return false;
+  }
+}
 
 export interface SaveDeploymentParams {
   lessonId: string;
@@ -104,6 +126,7 @@ export async function saveDeploymentWithRetry(
     if (isCancelled?.()) return "retryable";
 
     let status: number | null;
+    let taken = false;
     try {
       const res = await fetchImpl(SAVE_ENDPOINT, {
         method: "POST",
@@ -120,12 +143,17 @@ export async function saveDeploymentWithRetry(
         }),
       });
       status = res.status;
+      taken = await isTaken(res);
     } catch {
       status = null; // network error — transient, retryable
     }
 
     if (isCancelled?.()) return "retryable";
 
+    if (taken) {
+      onStatus?.("taken");
+      return "taken";
+    }
     const outcome = classifySaveResponse(status);
     if (outcome === "saved") {
       onStatus?.("saved");

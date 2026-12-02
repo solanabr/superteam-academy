@@ -889,6 +889,7 @@
       "addressCopied": "Copied!",
       "rateLimitedRetryAfter": "Devnet faucet is rate-limited. Try again in {seconds}s, or use the web faucet.",
       "required": "Needed for this deploy",
+      "suggested": "Suggested balance",
       "shortfall": "Still needed",
       "openFaucet": "Open faucet",
       "faucetToast": "Address copied — paste it into the faucet.",
@@ -897,7 +898,7 @@
     "deployment": {
       "deployToDevnet": "Deploy to Devnet",
       "deploying": "Deploying...",
-      "description": "Deploy your compiled program to Solana Devnet. Requires ~2 SOL.",
+      "description": "Deploy your compiled program to Solana Devnet. Rent and fees are paid in test SOL.",
       "createBuffer": "Create buffer account",
       "uploadChunks": "Upload program data",
       "finalize": "Finalize deployment",
@@ -936,6 +937,8 @@
       "recorded": "Deployment recorded",
       "notRecordedTitle": "Deployment not recorded yet",
       "notRecordedBody": "Your program is live on Devnet, but we couldn't save it to your account — and your capstone credential needs this record. Try again.",
+      "takenTitle": "Recorded for another account",
+      "takenBody": "Your program deployed, but this lab key or this program belongs to another account, so it can't be recorded to yours.",
       "rejectedTitle": "Couldn't record this deployment",
       "rejectedBody": "Your program deployed, but it couldn't be recorded to your account. This usually means the lab key in this browser is not the key that deployed it. Deploy again to record it.",
       "retry": "Retry saving"

@@ -111,6 +111,38 @@ describe("saveDeploymentWithRetry", () => {
     expect(statuses).toEqual(["saving", "rejected"]);
   });
 
+  it.each(["key_bound_elsewhere", "program_claimed_elsewhere"])(
+    "stops on a 409 %s as taken — one attempt, terminal",
+    async (code) => {
+      const fetchImpl = vi.fn(
+        async () =>
+          ({
+            status: 409,
+            ok: false,
+            json: async () => ({ error: "x", code }),
+          }) as unknown as Response
+      );
+      const statuses: SaveStatus[] = [];
+      const outcome = await saveDeploymentWithRetry(PARAMS, {
+        ...NO_DELAY,
+        fetchImpl,
+        onStatus: (s) => statuses.push(s),
+      });
+      expect(outcome).toBe("taken");
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(statuses).toEqual(["saving", "taken"]);
+    }
+  );
+
+  it("treats a 409 with no known code as rejected", async () => {
+    const fetchImpl = fetchReturning(409);
+    const outcome = await saveDeploymentWithRetry(PARAMS, {
+      ...NO_DELAY,
+      fetchImpl,
+    });
+    expect(outcome).toBe("rejected");
+  });
+
   it("aborts before the first attempt when cancelled", async () => {
     const fetchImpl = fetchReturning(200);
     const outcome = await saveDeploymentWithRetry(PARAMS, {
