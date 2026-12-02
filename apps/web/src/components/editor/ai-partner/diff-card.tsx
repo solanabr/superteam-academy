@@ -267,7 +267,7 @@ export function DiffCard({
   if (alreadyApplied) {
     return (
       <div
-        className={cn("card-chunky space-y-3 p-4", className)}
+        className={cn("card-chunky relative space-y-3 p-4", className)}
         role="group"
         aria-label={t("a11y.diffCard")}
       >
@@ -291,7 +291,7 @@ export function DiffCard({
   if (!applied.ok) {
     return (
       <div
-        className={cn("card-chunky space-y-3 p-4", className)}
+        className={cn("card-chunky relative space-y-3 p-4", className)}
         role="group"
         aria-label={t("a11y.diffCard")}
       >
@@ -352,7 +352,7 @@ export function DiffCard({
   return (
     <div
       className={cn(
-        "card-chunky space-y-3 p-4",
+        "card-chunky relative space-y-3 p-4",
         stale && !accepted && "opacity-60",
         className
       )}

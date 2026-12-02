@@ -165,13 +165,25 @@ export function pickTargets(bundleCourses, lessons) {
       entry.lesson.blocks.some((b) => b._type === "quiz")
   );
   const twoCode = reachable.find((entry) => codeBlocks(entry) > 1);
+  // The AI Partner pane mounts beside the code block once every quiz in the
+  // lesson is answered, so its target has one code block and one quiz.
+  const quizBlocks = ({ lesson }) =>
+    lesson.blocks.filter((b) => b._type === "quiz");
+  const aiPartner = reachable.find(
+    (entry) => codeBlocks(entry) === 1 && quizBlocks(entry).length === 1
+  );
   const active = [
     ...new Set([
       loop.course,
       code.course,
-      ...[table, inlineCode, steppedQuiz, singleCode, twoCode].flatMap(
-        (entry) => (entry ? [entry.course] : [])
-      ),
+      ...[
+        table,
+        inlineCode,
+        steppedQuiz,
+        singleCode,
+        twoCode,
+        aiPartner,
+      ].flatMap((entry) => (entry ? [entry.course] : [])),
     ]),
   ];
 
@@ -218,6 +230,13 @@ export function pickTargets(bundleCourses, lessons) {
       },
       singleCode: lessonRef(singleCode),
       twoCode: lessonRef(twoCode),
+      aiPartner: aiPartner && {
+        ...lessonRef(aiPartner),
+        answers: quizBlocks(aiPartner)[0].questions.map((q) => [
+          q.id,
+          q.options.find((o) => o.correct).id,
+        ]),
+      },
     },
     // The learn-loop target (specs 1 and 4).
     LEARN_LOOP: {
