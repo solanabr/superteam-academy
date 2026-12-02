@@ -209,7 +209,14 @@ function writers(cmd, ctx) {
     const k = args.findIndex((a) => !["-R", "-f", "-v", "-h", "-H", "-L", "-P", "-c"].includes(plain(a)));
     for (const w of args.slice(k + 1)) writeTarget(w, st, ctx);
   }
-  else if (name === "sed" && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(plain(a) ?? ""))) for (const w of scriptOperands(args, ["-e", "--expression", "-f", "--file"]).slice(1)) writeTarget(w, st, ctx);
+  else if (name === "sed" && args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(plain(a) ?? ""))) {
+    // BSD sed takes the backup suffix as the next word: `-i ''`. Drop the empty word only in the plain form
+    // `sed -i '' script file…`: no script option, no -n, and a script and a file after it. Else it stays an operand.
+    const k = args.findIndex((w, j) => j > 0 && plain(w) === "" && /^-[a-zA-Z]*i$/.test(plain(args[j - 1]) ?? ""));
+    const plainForm = k > 0 && !args.some((w) => /^(-[a-zA-Z]*[efn]|--[efqs])/.test(plain(w) ?? "-e")) && scriptOperands(args.slice(k + 1), []).length >= 2;
+    const a = plainForm ? args.filter((_, j) => j !== k) : args;
+    for (const w of scriptOperands(a, ["-e", "--expression", "-f", "--file"]).slice(1)) writeTarget(w, st, ctx);
+  }
   else if (name === "perl" && args.some((a) => /^-[a-zA-Z]*i/.test(plain(a) ?? ""))) for (const w of operands(args, ["-e", "-E", "-M", "-I"])) writeTarget(w, st, ctx);
   else if (name === "dd") for (const a of args) if ((plain(a) ?? "").startsWith("of=")) writeTarget(litWord(plain(a).slice(3)), st, ctx);
 }
