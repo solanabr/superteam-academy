@@ -346,10 +346,13 @@ export function AiPartnerPane({
           getCode={getCode}
           onVerify={verifyCheck}
           eventCtx={eventCtx}
+          // `relative` makes the scroll box the containing block of the
+          // absolutely positioned sr-only text in its diff cards; without it
+          // that text escapes the clip and stretches the panel or the page.
           className={
             answerOnly
-              ? "max-h-96 overflow-y-auto"
-              : "h-96 min-h-36 resize-y overflow-y-auto"
+              ? "relative max-h-96 overflow-y-auto"
+              : "relative h-96 min-h-36 resize-y overflow-y-auto"
           }
         />
       )}

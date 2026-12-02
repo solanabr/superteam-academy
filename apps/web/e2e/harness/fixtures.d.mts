@@ -33,6 +33,12 @@ export interface E2ETargets {
       | null;
     singleCode: LessonRef;
     twoCode: LessonRef;
+    aiPartner:
+      | (NonNullable<LessonRef> & {
+          /** [questionId, optionId] for each question of the lesson's quiz. */
+          answers: ReadonlyArray<readonly [string, string]>;
+        })
+      | null;
   };
   LEARN_LOOP: {
     courseId: string;
