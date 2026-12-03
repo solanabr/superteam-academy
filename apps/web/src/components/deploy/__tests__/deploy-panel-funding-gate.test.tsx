@@ -65,7 +65,6 @@ vi.mock("@superteam-lms/deploy", () => ({
   // A real cached binary — this is what turns the gate on.
   getCachedBinaryLength: () => 66_704,
   estimateDeployCost: h.estimateDeployCost,
-  createAirdropRequest: vi.fn(async () => ({ success: false, error: "no" })),
 }));
 
 vi.mock("@/lib/gamification/celebration", () => ({ celebrate: vi.fn() }));

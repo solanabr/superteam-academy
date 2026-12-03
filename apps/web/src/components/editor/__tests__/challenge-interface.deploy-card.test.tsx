@@ -60,7 +60,6 @@ vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
   resumeDeployment: vi.fn(),
   getCachedBinaryLength: () => null,
   estimateDeployCost: vi.fn(),
-  createAirdropRequest: vi.fn(),
 }));
 vi.mock("@/lib/gamification/celebration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/gamification/celebration")>()),

@@ -65,7 +65,6 @@ const h = vi.hoisted(() => {
     signTransaction: vi.fn(),
     deployProgram: vi.fn(),
     estimateDeployCost: vi.fn(),
-    createAirdropRequest: vi.fn(),
     binaryLength: null as number | null,
   };
 });
@@ -114,7 +113,6 @@ vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
   deployProgram: h.deployProgram,
   getCachedBinaryLength: () => h.binaryLength,
   estimateDeployCost: h.estimateDeployCost,
-  createAirdropRequest: h.createAirdropRequest,
 }));
 
 vi.mock("@/lib/gamification/celebration", () => ({ celebrate: vi.fn() }));
@@ -211,8 +209,6 @@ beforeEach(() => {
   });
   h.estimateDeployCost.mockReset();
   h.estimateDeployCost.mockResolvedValue({ totalLamports: 1 });
-  h.createAirdropRequest.mockReset();
-  h.createAirdropRequest.mockResolvedValue({ success: true, newBalance: 2 });
   localStorage.clear();
   sessionStorage.clear();
   localStorage.setItem(
@@ -259,22 +255,22 @@ describe("WalletFundingCard on the lab connection", () => {
   });
 
   it.each(REFUSALS)(
-    "shows the paused notice and requests no airdrop when the lab RPC %s",
+    "shows the paused notice, with no faucet button, when the lab RPC %s",
     async (_name, settle) => {
       const genesis = pendingGenesis();
       withIntl(<WalletFundingCard />);
 
-      // Clicked while the check is still open: the action waits for it.
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Request Airdrop" })
-      );
+      await screen.findByRole("button", {
+        name: "Get test SOL at faucet.solana.com",
+      });
       settle(genesis);
 
       await expectUnreachableNotice();
       expect(
-        screen.queryByRole("button", { name: "Request Airdrop" })
+        screen.queryByRole("button", {
+          name: "Get test SOL at faucet.solana.com",
+        })
       ).not.toBeInTheDocument();
-      expect(h.createAirdropRequest).not.toHaveBeenCalled();
       expectAppConnectionUntouched();
     }
   );

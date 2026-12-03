@@ -875,25 +875,13 @@
     "walletFunding": {
       "title": "Fondea Tu Billetera",
       "balance": "Saldo",
-      "requestAirdrop": "Solicitar Airdrop",
-      "requesting": "Solicitando...",
-      "airdropSuccess": "+{amount} SOL recibido!",
-      "rateLimited": "Faucet de devnet ocupado. Espera {seconds}s e intenta de nuevo.",
-      "rateLimitedWithFaucet": "Airdrop por CLI con rate limit. Conecta GitHub y usa el faucet web.",
-      "faucetHint": "Conecta GitHub y usa el faucet web:",
-      "networkError": "Error de red. Intenta de nuevo.",
       "readyForDeploy": "Listo para el despliegue!",
-      "needMoreSol": "Necesita ~{amount} SOL más",
       "refreshBalance": "Actualizar",
-      "copyAddress": "Copiar dirección",
-      "addressCopied": "¡Copiado!",
-      "rateLimitedRetryAfter": "El faucet de devnet está limitado. Inténtalo en {seconds}s, o usa el faucet web.",
       "required": "Necesario para este despliegue",
       "suggested": "Saldo sugerido",
       "shortfall": "Todavía falta",
-      "openFaucet": "Abrir faucet",
-      "faucetToast": "Dirección copiada — pégala en el faucet.",
-      "cooldown": "Inténtalo de nuevo en {seconds}s"
+      "openFaucet": "Obtener SOL de prueba en faucet.solana.com",
+      "faucetToast": "Dirección copiada — pégala en el faucet."
     },
     "deployment": {
       "deployToDevnet": "Desplegar en Devnet",
@@ -994,8 +982,6 @@
       "yourProgram": "Tu Programa Desplegado"
     },
     "errors": {
-      "airdropRateLimited": "El faucet de devnet está ocupado. Inténtalo de nuevo en unos {seconds}s o usa el faucet web.",
-      "airdropFailed": "El airdrop no se completó. Inténtalo de nuevo o usa el faucet web.",
       "walletRateLimited": "El servicio de la billetera está ocupado. Estamos esperando y reintentando por ti — no se perdió nada.",
       "sessionExpired": "Tu sesión expiró durante el despliegue. Inicia sesión otra vez y la subida sigue donde se detuvo.",
       "buildExpired": "Esta compilación ya no está disponible. Compila tu programa de nuevo y despliega.",
