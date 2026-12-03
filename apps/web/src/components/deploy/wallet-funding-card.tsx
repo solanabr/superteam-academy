@@ -104,7 +104,8 @@ export function WalletFundingCard({
   // this tab, the card reads the balance at once and keeps looking until the
   // balance is enough or the minute is over.
   useEffect(() => {
-    if (!publicKey || !connection) return;
+    // A paused lab shows the paused notice, not the card: no reads for it.
+    if (!publicKey || !connection || labStatus === "refused") return;
     let timer: ReturnType<typeof setInterval> | undefined;
     let readsLeft = 0;
 
@@ -137,7 +138,7 @@ export function WalletFundingCard({
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
     };
-  }, [publicKey, connection, refreshBalance]);
+  }, [publicKey, connection, refreshBalance, labStatus]);
 
   // The faucet control is a link, so the browser opens the page itself. A
   // `window.open` after an awaited copy is blocked by Safari. The copy starts
