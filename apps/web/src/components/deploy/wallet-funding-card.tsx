@@ -139,15 +139,19 @@ export function WalletFundingCard({
     };
   }, [publicKey, connection, refreshBalance]);
 
-  const handleOpenFaucet = async () => {
+  // The faucet control is a link, so the browser opens the page itself. A
+  // `window.open` after an awaited copy is blocked by Safari. The copy starts
+  // on the same click and does not hold the link.
+  const copyAddressForFaucet = () => {
     if (!publicKey) return;
     try {
-      await navigator.clipboard.writeText(publicKey.toBase58());
-      setToast(t("faucetToast"));
+      navigator.clipboard.writeText(publicKey.toBase58()).then(
+        () => setToast(t("faucetToast")),
+        () => {}
+      );
     } catch {
-      // clipboard API unavailable — the faucet still opens
+      // No clipboard API: the faucet page still opens.
     }
-    window.open(FAUCET_URL, "_blank", "noopener,noreferrer");
   };
 
   // The lab RPC is not on devnet, or could not say: the lab is paused.
@@ -231,11 +235,18 @@ export function WalletFundingCard({
 
         <div className="flex items-center gap-2">
           <Button
-            onClick={handleOpenFaucet}
-            className="h-auto min-h-9 flex-1 whitespace-normal"
+            asChild
+            className="h-auto min-h-9 flex-1 whitespace-normal text-center"
             variant={isReady ? "outline" : "default"}
           >
-            {t("openFaucet")}
+            <a
+              href={FAUCET_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={copyAddressForFaucet}
+            >
+              {t("openFaucet")}
+            </a>
           </Button>
           <Button
             onClick={() => void refreshBalance()}

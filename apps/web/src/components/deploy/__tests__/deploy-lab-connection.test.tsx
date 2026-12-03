@@ -255,19 +255,19 @@ describe("WalletFundingCard on the lab connection", () => {
   });
 
   it.each(REFUSALS)(
-    "shows the paused notice, with no faucet button, when the lab RPC %s",
+    "shows the paused notice, with no faucet link, when the lab RPC %s",
     async (_name, settle) => {
       const genesis = pendingGenesis();
       withIntl(<WalletFundingCard />);
 
-      await screen.findByRole("button", {
+      await screen.findByRole("link", {
         name: "Get test SOL at faucet.solana.com",
       });
       settle(genesis);
 
       await expectUnreachableNotice();
       expect(
-        screen.queryByRole("button", {
+        screen.queryByRole("link", {
           name: "Get test SOL at faucet.solana.com",
         })
       ).not.toBeInTheDocument();

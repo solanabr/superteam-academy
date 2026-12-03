@@ -144,7 +144,7 @@ describe("WalletFundingCard", () => {
     );
     expect(h.create).toHaveBeenCalledTimes(1);
     expect(
-      screen.queryByRole("button", {
+      screen.queryByRole("link", {
         name: "Get test SOL at faucet.solana.com",
       })
     ).not.toBeInTheDocument();
@@ -154,7 +154,7 @@ describe("WalletFundingCard", () => {
     renderCard();
 
     expect(
-      await screen.findByRole("button", {
+      await screen.findByRole("link", {
         name: "Get test SOL at faucet.solana.com",
       })
     ).toBeInTheDocument();
@@ -184,31 +184,46 @@ describe("WalletFundingCard", () => {
     );
   });
 
-  it("copies the address and opens the faucet page", async () => {
+  it("links to the faucet page in a new tab, and copies the address on the click", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     const open = vi.fn();
     vi.stubGlobal("open", open);
 
     renderCard();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Get test SOL at faucet.solana.com",
-      })
-    );
+    const link = await screen.findByRole("link", {
+      name: "Get test SOL at faucet.solana.com",
+    });
+    // A plain link: the browser opens it, with no script between the click
+    // and the new tab for a popup blocker to refuse.
+    expect(link).toHaveAttribute("href", "https://faucet.solana.com");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
 
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(LAB_KEY.toBase58())
-    );
-    expect(open).toHaveBeenCalledWith(
-      "https://faucet.solana.com",
-      "_blank",
-      "noopener,noreferrer"
-    );
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    fireEvent(link, click);
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(writeText).toHaveBeenCalledWith(LAB_KEY.toBase58());
+    expect(open).not.toHaveBeenCalled();
     expect(
       await screen.findByText("Address copied — paste it into the faucet.")
     ).toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+
+  it("still links to the faucet page when the browser has no clipboard", async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    renderCard();
+    const link = await screen.findByRole("link", {
+      name: "Get test SOL at faucet.solana.com",
+    });
+
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    fireEvent(link, click);
+
+    expect(click.defaultPrevented).toBe(false);
+    expect(link).toHaveAttribute("href", "https://faucet.solana.com");
   });
 
   it("reads the balance again when the learner comes back to the tab", async () => {
