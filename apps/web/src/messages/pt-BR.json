@@ -1037,6 +1037,28 @@
       "unavailable": "Este navegador não consegue guardar a chave do laboratório. Permita o armazenamento do site e recarregue a página.",
       "preparing": "Preparando sua chave do laboratório…",
       "enrollRequired": "Inscreva-se neste curso para usar o laboratório."
+    },
+    "idl": {
+      "title": "Chame seu programa",
+      "intro": "Esta página precisa do IDL do seu programa para mostrar as instruções dele. Um IDL é um arquivo JSON que lista o que o programa aceita. Você o gera na sua máquina.",
+      "stepDownload": "Baixe o projeto. Ele contém seu código com o id do programa que você publicou.",
+      "stepBuild": "Gere o IDL: rode anchor idl build -o idl.json na pasta do projeto.",
+      "stepAdd": "Adicione o idl.json abaixo.",
+      "downloadProject": "Baixar projeto",
+      "downloadBinary": "Baixar .so",
+      "noSource": "O projeto fica disponível no navegador que compilou e publicou este programa. Compile e publique de novo aqui para obtê-lo.",
+      "drop": "Solte o idl.json aqui ou procure o arquivo",
+      "dropHint": "JSON, até 200 KB",
+      "added": "O painel de chamadas usa o IDL que você adicionou. Ele fica neste navegador.",
+      "remove": "Remover IDL",
+      "privacy": "O IDL fica neste navegador. Ele não é enviado à Academy e não conta para a lição.",
+      "refused": {
+        "tooLarge": "Este arquivo tem mais de 200 KB. O IDL de um programa de lição tem poucos KB.",
+        "notJson": "Este arquivo não é JSON. Adicione o idl.json que o anchor idl build gerou.",
+        "notIdl": "Este JSON não é um IDL do Anchor. Ele precisa de um endereço, um nome e instruções com discriminadores de 8 bytes (Anchor 0.30 ou mais recente).",
+        "wrongAddress": "Este IDL é de outro programa. O endereço dele precisa ser o id do programa no cartão acima. Gere o IDL a partir do projeto baixado aqui.",
+        "unreadable": "O navegador não conseguiu ler este arquivo. Tente de novo."
+      }
     }
   },
   "programErrors": {

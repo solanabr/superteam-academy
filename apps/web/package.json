@@ -61,6 +61,7 @@
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.0",
+    "fflate": "0.8.2",
     "image-size": "^1.2.1",
     "isomorphic-dompurify": "2.36.0",
     "jose": "6.2.8",

@@ -1037,6 +1037,28 @@
       "unavailable": "This browser cannot store a lab key. Allow site storage, then reload the page.",
       "preparing": "Getting your lab key ready…",
       "enrollRequired": "Enroll in this course to use the lab."
+    },
+    "idl": {
+      "title": "Call your program",
+      "intro": "This page needs your program's IDL to show its instructions. An IDL is a JSON file that lists what the program accepts. You build it on your machine.",
+      "stepDownload": "Download the project. It holds your code with the id of the program you deployed.",
+      "stepBuild": "Build the IDL: run anchor idl build -o idl.json in the project folder.",
+      "stepAdd": "Add idl.json below.",
+      "downloadProject": "Download project",
+      "downloadBinary": "Download .so",
+      "noSource": "The project is available in the browser that built and deployed this program. Build and deploy again here to get it.",
+      "drop": "Drop idl.json here, or browse",
+      "dropHint": "JSON, up to 200 KB",
+      "added": "The call panel uses the IDL you added. It stays in this browser.",
+      "remove": "Remove IDL",
+      "privacy": "The IDL stays in this browser. It is not sent to the Academy and does not count for the lesson.",
+      "refused": {
+        "tooLarge": "This file is over 200 KB. An IDL for a lesson program is a few KB.",
+        "notJson": "This file is not JSON. Add the idl.json that anchor idl build wrote.",
+        "notIdl": "This JSON is not an Anchor IDL. It needs an address, a name and instructions with 8-byte discriminators (Anchor 0.30 or later).",
+        "wrongAddress": "This IDL is for another program. Its address must be the program id on the card above. Build the IDL from the project you downloaded here.",
+        "unreadable": "The browser could not read this file. Try again."
+      }
     }
   },
   "programErrors": {

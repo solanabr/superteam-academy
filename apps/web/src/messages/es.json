@@ -1037,6 +1037,28 @@
       "unavailable": "Este navegador no puede guardar la clave del laboratorio. Permite el almacenamiento del sitio y recarga la página.",
       "preparing": "Preparando tu clave del laboratorio…",
       "enrollRequired": "Inscríbete en este curso para usar el laboratorio."
+    },
+    "idl": {
+      "title": "Llama a tu programa",
+      "intro": "Esta página necesita el IDL de tu programa para mostrar sus instrucciones. Un IDL es un archivo JSON que lista lo que el programa acepta. Lo generas en tu máquina.",
+      "stepDownload": "Descarga el proyecto. Contiene tu código con el id del programa que desplegaste.",
+      "stepBuild": "Genera el IDL: ejecuta anchor idl build -o idl.json en la carpeta del proyecto.",
+      "stepAdd": "Agrega el idl.json abajo.",
+      "downloadProject": "Descargar proyecto",
+      "downloadBinary": "Descargar .so",
+      "noSource": "El proyecto está disponible en el navegador que compiló y desplegó este programa. Compila y despliega de nuevo aquí para obtenerlo.",
+      "drop": "Suelta el idl.json aquí o búscalo",
+      "dropHint": "JSON, hasta 200 KB",
+      "added": "El panel de llamadas usa el IDL que agregaste. Se queda en este navegador.",
+      "remove": "Quitar IDL",
+      "privacy": "El IDL se queda en este navegador. No se envía a la Academy y no cuenta para la lección.",
+      "refused": {
+        "tooLarge": "Este archivo pesa más de 200 KB. El IDL de un programa de lección pesa pocos KB.",
+        "notJson": "Este archivo no es JSON. Agrega el idl.json que generó anchor idl build.",
+        "notIdl": "Este JSON no es un IDL de Anchor. Necesita una dirección, un nombre e instrucciones con discriminadores de 8 bytes (Anchor 0.30 o posterior).",
+        "wrongAddress": "Este IDL es de otro programa. Su dirección debe ser el id del programa de la tarjeta de arriba. Genera el IDL a partir del proyecto descargado aquí.",
+        "unreadable": "El navegador no pudo leer este archivo. Inténtalo de nuevo."
+      }
     }
   },
   "programErrors": {

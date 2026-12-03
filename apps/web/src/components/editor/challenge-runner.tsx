@@ -11,8 +11,10 @@ import { executeRustCode } from "@/lib/rust/execute";
 import { buildProgram } from "@/lib/build-server/client";
 import type { BuildServiceFailure } from "@/lib/build-server/failure";
 import { analyzeCompilerError } from "@/lib/challenge/compiler-error";
+import { setDeclareId } from "@/lib/challenge/declare-id";
 import { toEditorMarkers } from "@/lib/challenge/diagnostic-position";
 import { buildGradeFiles, LIB_PATH } from "@/lib/challenge/harness";
+import { rememberBuiltSource } from "@/lib/lab/built-source";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import type {
@@ -874,16 +876,7 @@ async function runBuildChallenge(
   // the crate root can carry it; the harness module is sent verbatim.
   const files = graded.map(([path, content]) => ({
     path,
-    content:
-      path === LIB_PATH
-        ? content.replace(
-            /declare_id!\s*\(\s*"[^"]*"\s*\)/,
-            // A call written over several lines keeps its line breaks, so the
-            // lines below it keep their numbers for the compiler's positions.
-            (found) =>
-              `declare_id!("${programId}")${"\n".repeat(found.split("\n").length - 1)}`
-          )
-        : content,
+    content: path === LIB_PATH ? setDeclareId(content, programId) : content,
   }));
 
   // The build server uses content-addressable caching (SHA256 of all files).
@@ -899,6 +892,10 @@ async function runBuildChallenge(
 
   // Cache the binary on the client side so deployProgram() can skip the
   // separate /api/deploy/:uuid HTTP fetch (which fails on Cloud Run routing misses).
+  if (result.success && result.uuid) {
+    // The learner's own file with the same id, for the project download.
+    rememberBuiltSource(programId, setDeclareId(code, programId));
+  }
   if (result.success && result.uuid && result.binaryB64) {
     try {
       const raw = atob(result.binaryB64);

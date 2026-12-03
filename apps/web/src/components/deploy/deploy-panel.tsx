@@ -27,6 +27,7 @@ import {
 import { useAuth } from "@/lib/auth/auth-provider";
 import { trackEvent } from "@/lib/analytics";
 import { signLabDeployProof } from "@/lib/deploy/lab-deploy-proof";
+import { keepDeployedSource } from "@/lib/lab/built-source";
 import {
   saveDeploymentWithRetry,
   type SaveStatus,
@@ -60,6 +61,7 @@ import { LabKeyNote } from "./lab-key-note";
 import { LabNetworkNote } from "./lab-network-note";
 import { DeployProgressView, type DeployLogEntry } from "./deploy-progress";
 import { DeploySuccessCard } from "./deploy-success-card";
+import { ProgramIdlPanel } from "./program-idl-panel";
 import { WalletFundingCard } from "./wallet-funding-card";
 
 // ---------------------------------------------------------------------------
@@ -84,6 +86,11 @@ interface DeployPanelProps {
    * Defaults to true: a lesson with nothing else to grade is always submittable.
    */
   canSubmit?: boolean;
+  /**
+   * Offer the IDL upload and the call panel under a finished deploy. The
+   * lesson turns it off when it has its own program explorer with an IDL.
+   */
+  idlUpload?: boolean;
   onBuildExpired?: () => void;
 }
 
@@ -134,6 +141,7 @@ export function DeployPanel({
   xpReward = 0,
   isCompleted = false,
   canSubmit = true,
+  idlUpload = false,
   onBuildExpired,
 }: DeployPanelProps) {
   const t = useTranslations("deploy.deployment");
@@ -561,6 +569,8 @@ export function DeployPanel({
       setPanelState("success");
       setSavedState(null);
       clearStored();
+      // The source this program was built from, for the project download.
+      keepDeployedSource(deployResult.programId);
 
       // Save program ID + stats to localStorage for use in later lessons and refresh.
       // Keys are scoped by lab key to prevent cross-user cache leaks.
@@ -813,24 +823,35 @@ export function DeployPanel({
   // -------------------------------------------------------------------------
   if (panelState === "success" && result) {
     return shell(
-      <DeploySuccessCard
-        programId={result.programId}
-        rentLamports={result.rentLamports}
-        durationMs={result.durationMs}
-        xpReward={xpReward}
-        isComplete={isCompleted}
-        canSubmit={canSubmit}
-        busy={runInFlight}
-        onSubmit={handleRequestSubmit}
-        saveStatus={saveStatus}
-        saveStatusSlot={
-          <DeploySaveStatus
-            ref={saveErrorRef}
-            status={saveStatus}
-            onRetry={() => runSave(result)}
+      <>
+        <DeploySuccessCard
+          programId={result.programId}
+          rentLamports={result.rentLamports}
+          durationMs={result.durationMs}
+          xpReward={xpReward}
+          isComplete={isCompleted}
+          canSubmit={canSubmit}
+          busy={runInFlight}
+          onSubmit={handleRequestSubmit}
+          saveStatus={saveStatus}
+          saveStatusSlot={
+            <DeploySaveStatus
+              ref={saveErrorRef}
+              status={saveStatus}
+              onRetry={() => runSave(result)}
+            />
+          }
+        />
+        {idlUpload && (
+          <ProgramIdlPanel
+            key={result.programId}
+            programId={result.programId}
+            buildUuid={buildUuid}
+            courseSlug={courseSlug}
+            courseId={courseId}
           />
-        }
-      />
+        )}
+      </>
     );
   }
 

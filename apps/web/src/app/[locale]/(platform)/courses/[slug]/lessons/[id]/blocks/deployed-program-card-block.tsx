@@ -22,6 +22,11 @@ export function DeployedProgramCardBlock({ ctx }: BlockRenderProps) {
   // The lab is for learners enrolled in the course. The panel is not mounted
   // for anyone else, so no lab key is made for them.
   if (!ctx.isEnrolled) return <LabEnrollNotice />;
+  // A lesson with its own program explorer brings an authored IDL. Every other
+  // deploy lesson lets the learner add the IDL they built.
+  const hasProgramExplorer = ctx.lesson.blocks.some(
+    (block) => block._type === "program-explorer"
+  );
   return (
     <DeployPanel
       buildUuid={ctx.buildUuid ?? ""}
@@ -32,6 +37,7 @@ export function DeployedProgramCardBlock({ ctx }: BlockRenderProps) {
       xpReward={ctx.xpReward}
       isCompleted={ctx.isCompleted}
       canSubmit={ctx.canSubmit}
+      idlUpload={!hasProgramExplorer}
       onBuildExpired={ctx.resetBuild}
     />
   );

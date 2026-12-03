@@ -67,7 +67,7 @@ vi.mock("@/lib/gamification/celebration", () => ({ celebrate: h.celebrate }));
 let postStatus = 200;
 let postBody: Record<string, unknown> = {};
 
-function renderPanel() {
+function renderPanel(props: { idlUpload?: boolean } = {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <DeployPanel
@@ -75,6 +75,7 @@ function renderPanel() {
         lessonId="lesson-1"
         courseSlug="solana-101"
         courseId="course-solana-101"
+        {...props}
       />
     </NextIntlClientProvider>
   );
@@ -211,6 +212,25 @@ describe("DeployPanel — save outcome after a successful deploy", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(
       "Recorded for another account"
     );
+  });
+
+  it("offers the IDL upload under a finished deploy when the lesson turns it on", async () => {
+    renderPanel({ idlUpload: true });
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+
+    await screen.findByText("Deployment recorded");
+    expect(screen.getByText("Call your program")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/Drop idl\.json here, or browse/)
+    ).toBeInTheDocument();
+  });
+
+  it("shows no IDL upload by default", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+
+    await screen.findByText("Deployment recorded");
+    expect(screen.queryByText("Call your program")).not.toBeInTheDocument();
   });
 
   it("surfaces a 400 verification rejection instead of swallowing it", async () => {

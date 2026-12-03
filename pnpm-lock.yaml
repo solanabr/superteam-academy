@@ -191,6 +191,9 @@ importers:
       clsx:
         specifier: ^2.1.0
         version: 2.1.1
+      fflate:
+        specifier: 0.8.2
+        version: 0.8.2
       image-size:
         specifier: ^1.2.1
         version: 1.2.1
@@ -5493,6 +5496,9 @@ packages:
 
   fflate@0.4.8:
     resolution: {integrity: sha512-FJqqoDBR00Mdj9ppamLa/Y7vxm+PRmNWA67N846RvsoYVMKB4q3y/de5PA7gUmRMYK/8CMz2GDZQmCRN1wBcWA==}
+
+  fflate@0.8.2:
+    resolution: {integrity: sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==}
 
   figures@3.2.0:
     resolution: {integrity: sha512-yaduQFRKLXYOGgEn6AZau90j3ggSOyiqXU0F9JZfeXYhNa+Jk4X+s45A2zg5jns87GAFa34BBm2kXw4XpNcbdg==}
@@ -14938,6 +14944,8 @@ snapshots:
       tough-cookie: 4.1.4
 
   fflate@0.4.8: {}
+
+  fflate@0.8.2: {}
 
   figures@3.2.0:
     dependencies:

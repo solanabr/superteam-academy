@@ -1,0 +1,86 @@
+import { describe, it, expect } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
+import { HARNESS_MARKER } from "@/lib/challenge/harness";
+import {
+  buildIdlProjectFiles,
+  buildIdlProjectZip,
+  IDL_PROJECT_ANCHOR_VERSION,
+} from "../idl-project";
+
+const PROGRAM_ID = "GDDMwNyyx8uB6zrqwBFHjLLG3TBYk2F8Az4yrQC5RzMp";
+
+const SOURCE = [
+  "use anchor_lang::prelude::*;",
+  "",
+  'declare_id!("11111111111111111111111111111111");',
+  "",
+  "#[program]",
+  "pub mod first_program {",
+  "    use super::*;",
+  "    pub fn ping(_ctx: Context<Ping>) -> Result<()> { Ok(()) }",
+  "}",
+  "",
+  "#[derive(Accounts)]",
+  "pub struct Ping {}",
+  "",
+  "// ─────────────────────────────",
+  HARNESS_MARKER,
+  "mod verify { use super::*; }",
+].join("\n");
+
+describe("buildIdlProjectFiles", () => {
+  const files = buildIdlProjectFiles(SOURCE, PROGRAM_ID);
+  const lib = files["programs/academy-program/src/lib.rs"]!;
+
+  it("carries the program id the build used", () => {
+    expect(lib).toContain(`declare_id!("${PROGRAM_ID}");`);
+    expect(lib).not.toContain("11111111111111111111111111111111");
+    expect(files["Anchor.toml"]).toContain(`academy_program = "${PROGRAM_ID}"`);
+  });
+
+  it("leaves out the verification harness", () => {
+    expect(lib).not.toContain(HARNESS_MARKER);
+    expect(lib).not.toContain("mod verify");
+    expect(lib).not.toContain("_verify");
+    expect(lib.trimEnd().endsWith("pub struct Ping {}")).toBe(true);
+  });
+
+  it("pins the build server's Anchor version, with the idl-build feature", () => {
+    const cargo = files["programs/academy-program/Cargo.toml"]!;
+    expect(IDL_PROJECT_ANCHOR_VERSION).toBe("1.1.2");
+    expect(cargo).toContain('anchor-lang = { version = "=1.1.2"');
+    expect(cargo).toContain('idl-build = ["anchor-lang/idl-build"]');
+    expect(files["Anchor.toml"]).toContain('anchor_version = "1.1.2"');
+  });
+
+  it("is a one-program Anchor workspace", () => {
+    expect(Object.keys(files).sort()).toEqual([
+      "Anchor.toml",
+      "Cargo.toml",
+      "programs/academy-program/Cargo.toml",
+      "programs/academy-program/src/lib.rs",
+    ]);
+    expect(files["Cargo.toml"]).toContain('members = ["programs/*"]');
+  });
+});
+
+describe("buildIdlProjectZip", () => {
+  it("holds the same four files under one folder", () => {
+    const unzipped = unzipSync(buildIdlProjectZip(SOURCE, PROGRAM_ID));
+    const files = buildIdlProjectFiles(SOURCE, PROGRAM_ID);
+    expect(Object.keys(unzipped).sort()).toEqual(
+      Object.keys(files)
+        .map((path) => `academy-program/${path}`)
+        .sort()
+    );
+    for (const [path, content] of Object.entries(files)) {
+      expect(strFromU8(unzipped[`academy-program/${path}`]!)).toBe(content);
+    }
+  });
+
+  it("gives the same bytes for the same source", () => {
+    expect(buildIdlProjectZip(SOURCE, PROGRAM_ID)).toEqual(
+      buildIdlProjectZip(SOURCE, PROGRAM_ID)
+    );
+  });
+});
