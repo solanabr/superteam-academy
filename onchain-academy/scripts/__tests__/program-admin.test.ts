@@ -12,6 +12,7 @@ import {
   buildInitializeIx,
   buildRegisterMinterIx,
   buildUpdateConfigIx,
+  buildUpdateMinterIx,
   configPda,
   decodeConfig,
   decodeIx,
@@ -307,6 +308,55 @@ describe("instructions", () => {
     };
     expect(decoded.data.params.max_xp_per_call.toString()).toBe("100");
     expect(decoded.data.params.max_total_xp.toString()).toBe("250000");
+  });
+});
+
+describe("update-minter", () => {
+  const authority = Keypair.generate().publicKey;
+  const minter = Keypair.generate().publicKey;
+
+  it("encodes update_minter with both caps over config, the role and the authority", () => {
+    const ix = buildUpdateMinterIx(PROGRAM_ID, authority, {
+      minter,
+      maxXpPerCall: 1000n,
+      maxTotalXp: 10_000_000n,
+    });
+    expect(
+      ix.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable])
+    ).toEqual([
+      [configPda(PROGRAM_ID).toBase58(), false, false],
+      [minterRolePda(minter, PROGRAM_ID).toBase58(), false, true],
+      [authority.toBase58(), true, false],
+    ]);
+    const decoded = decodeIx(ix.data) as {
+      name: string;
+      data: {
+        params: {
+          max_xp_per_call: { toString(): string };
+          max_total_xp: { toString(): string };
+        };
+      };
+    };
+    expect(decoded.name).toBe("update_minter");
+    expect(decoded.data.params.max_xp_per_call.toString()).toBe("1000");
+    expect(decoded.data.params.max_total_xp.toString()).toBe("10000000");
+  });
+
+  it("refuses a zero per-call or lifetime cap", () => {
+    expect(() =>
+      buildUpdateMinterIx(PROGRAM_ID, authority, {
+        minter,
+        maxXpPerCall: 0n,
+        maxTotalXp: 1n,
+      })
+    ).toThrow(/--max-xp-per-call must be greater than 0/);
+    expect(() =>
+      buildUpdateMinterIx(PROGRAM_ID, authority, {
+        minter,
+        maxXpPerCall: 1n,
+        maxTotalXp: 0n,
+      })
+    ).toThrow(/--max-total-xp must be greater than 0/);
   });
 });
 
