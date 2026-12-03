@@ -881,7 +881,7 @@
       "suggested": "Saldo sugerido",
       "shortfall": "Ainda falta",
       "openFaucet": "Pegar SOL de teste em faucet.solana.com",
-      "faucetToast": "Endereço copiado — cole na torneira."
+      "faucetToast": "Endereço copiado. Cole em faucet.solana.com."
     },
     "deployment": {
       "deployToDevnet": "Deploy na Devnet",
