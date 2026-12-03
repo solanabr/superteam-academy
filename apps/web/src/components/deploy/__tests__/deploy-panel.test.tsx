@@ -58,7 +58,6 @@ vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
   // never runs — these tests describe the panel with funding already settled.
   getCachedBinaryLength: () => null,
   estimateDeployCost: vi.fn(),
-  createAirdropRequest: vi.fn(),
 }));
 
 vi.mock("@/lib/gamification/celebration", () => ({ celebrate: h.celebrate }));

@@ -875,25 +875,13 @@
     "walletFunding": {
       "title": "Financie Sua Carteira",
       "balance": "Saldo",
-      "requestAirdrop": "Solicitar Airdrop",
-      "requesting": "Solicitando...",
-      "airdropSuccess": "+{amount} SOL recebido!",
-      "rateLimited": "Faucet do devnet ocupado. Aguarde {seconds}s e tente novamente.",
-      "rateLimitedWithFaucet": "Airdrop via CLI com rate limit. Conecte o GitHub e use o faucet web.",
-      "faucetHint": "Conecte o GitHub e use o faucet web:",
-      "networkError": "Erro de rede. Tente novamente.",
       "readyForDeploy": "Pronto para o deploy!",
-      "needMoreSol": "Precisa de ~{amount} SOL a mais",
       "refreshBalance": "Atualizar",
-      "copyAddress": "Copiar endereço",
-      "addressCopied": "Copiado!",
-      "rateLimitedRetryAfter": "O faucet da devnet está limitado. Tente de novo em {seconds}s, ou use o faucet web.",
       "required": "Necessário para este deploy",
       "suggested": "Saldo sugerido",
       "shortfall": "Ainda falta",
-      "openFaucet": "Abrir torneira",
-      "faucetToast": "Endereço copiado — cole na torneira.",
-      "cooldown": "Tente de novo em {seconds}s"
+      "openFaucet": "Pegar SOL de teste em faucet.solana.com",
+      "faucetToast": "Endereço copiado — cole na torneira."
     },
     "deployment": {
       "deployToDevnet": "Deploy na Devnet",
@@ -994,8 +982,6 @@
       "yourProgram": "Seu Programa Deployado"
     },
     "errors": {
-      "airdropRateLimited": "A torneira da devnet está ocupada. Tente de novo em cerca de {seconds}s ou use a torneira web.",
-      "airdropFailed": "O airdrop não foi concluído. Tente de novo ou use a torneira web.",
       "walletRateLimited": "O serviço da carteira está ocupado. Estamos esperando e pedindo de novo por você — nada foi perdido.",
       "sessionExpired": "Sua sessão expirou durante o deploy. Entre de novo e o upload continua de onde parou.",
       "buildExpired": "Esta compilação não está mais disponível. Compile seu programa de novo e faça o deploy.",

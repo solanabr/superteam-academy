@@ -44,12 +44,6 @@ vi.mock("@/lib/auth/auth-provider", () => ({
   useAuth: () => ({ userId: "user-1", isLoading: false }),
 }));
 
-vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@superteam-lms/deploy")>()),
-  createAirdropRequest: vi.fn(),
-  MAX_RETRY_AFTER_SECONDS: 600,
-}));
-
 function renderCard() {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>

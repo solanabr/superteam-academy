@@ -429,7 +429,7 @@ The current block types (`packages/content-schema/src/blocks/`):
 | `code`                  | **yes** | **yes**  | Monaco challenge (starter/solution/tests) |
 | `quiz`                  | **yes** | **yes**  | Multiple-choice questions                 |
 | `openEnded`             | no      | **yes**  | Free-text reflection prompt               |
-| `wallet-funding`        | no      | no       | Devnet airdrop widget                     |
+| `wallet-funding`        | no      | no       | Devnet funding card (faucet link)         |
 | `program-explorer`      | no      | no       | IDL-driven program explorer               |
 | `deployed-program-card` | no      | no       | Shows the learner's deployed program      |
 

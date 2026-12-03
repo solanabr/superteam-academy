@@ -2,17 +2,14 @@
  * Turning deploy failures into something a learner can act on.
  *
  * The owner's production run of `your-first-solana-program` printed
- * `Airdrop failed after 3 attempts: 403 : {"jsonrpc":"2.0",...}` and
  * `WalletApiError: Rate limited` straight into the lesson. A learner cannot do
- * anything with either. Every failure that reaches the UI goes through here
+ * anything with that. Every failure that reaches the UI goes through here
  * first and comes back as a message key, its params, and the ONE thing to do
  * next; the raw text survives only for `unknown`, where it is rendered inside a
  * collapsed "show details" disclosure and nowhere else.
  */
 
 export type FriendlyErrorKey =
-  | "airdropRateLimited"
-  | "airdropFailed"
   | "walletRateLimited"
   | "sessionExpired"
   | "buildExpired"
@@ -46,16 +43,9 @@ export interface FriendlyError {
 }
 
 export interface FriendlyErrorContext {
-  /** Where the failure came from — the faucet and the deploy read differently. */
-  source?: "airdrop" | "deploy";
-  /** Seconds the faucet asked us to wait, when it said. */
-  retryAfterSeconds?: number;
   /** How much more SOL the deploy needs, for the insufficient-funds copy. */
   shortfallSol?: number;
 }
-
-/** Fallback wait when a throttle gives no retry-after. */
-const DEFAULT_RETRY_SECONDS = 60;
 
 function messageOf(input: unknown): string {
   if (input == null) return "";
@@ -68,7 +58,7 @@ function messageOf(input: unknown): string {
   return String(input);
 }
 
-const RATE_LIMITED = /rate.?limit|429|too many requests|faucet is busy/i;
+const RATE_LIMITED = /rate.?limit|429|too many requests/i;
 const SESSION_DEAD =
   /session (has )?expired|not authenticated|re-?authenticat|jwt expired/i;
 const BUILD_GONE = /build (is )?(expired|not found)|expired build|\b404\b/i;
@@ -82,27 +72,13 @@ export function toFriendlyError(
   ctx: FriendlyErrorContext = {}
 ): FriendlyError {
   const message = messageOf(input);
-  const fromAirdrop = ctx.source === "airdrop";
 
   if (SESSION_DEAD.test(message)) {
     return { key: "sessionExpired", params: {}, action: "reauth" };
   }
 
-  if (RATE_LIMITED.test(message) || (fromAirdrop && /\b403\b/.test(message))) {
-    if (fromAirdrop) {
-      return {
-        key: "airdropRateLimited",
-        params: {
-          seconds: String(ctx.retryAfterSeconds ?? DEFAULT_RETRY_SECONDS),
-        },
-        action: "wait",
-      };
-    }
+  if (RATE_LIMITED.test(message)) {
     return { key: "walletRateLimited", params: {}, action: "wait" };
-  }
-
-  if (fromAirdrop) {
-    return { key: "airdropFailed", params: {}, action: "retry" };
   }
 
   if (BUILD_GONE.test(message)) {

@@ -2,30 +2,25 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
-import {
-  createAirdropRequest,
-  MAX_RETRY_AFTER_SECONDS,
-} from "@superteam-lms/deploy";
 import { useTranslations } from "next-intl";
 import { ArrowClockwise, Wallet } from "@phosphor-icons/react";
-import {
-  toFriendlyError,
-  type FriendlyError,
-} from "@/lib/deploy/friendly-error";
 import { useLabConnection } from "@/lib/solana/lab-connection";
 import { useLabDevnetGuard } from "@/hooks/use-lab-devnet-guard";
 import { useLabKey } from "@/hooks/use-lab-key";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { DeployErrorNotice } from "./deploy-error-notice";
 import { DeployPausedNotice } from "./deploy-paused-notice";
 import { LabKeyNote } from "./lab-key-note";
 import { LabNetworkNote } from "./lab-network-note";
 
 const TARGET_SOL = 5;
-const COOLDOWN_SECONDS = 15;
 const FAUCET_URL = "https://faucet.solana.com";
+// After the learner comes back to the tab, the card looks for the new balance
+// for one minute: 12 reads, 5 s apart. Then it stops, so an open tab costs the
+// lab RPC nothing.
+const WATCH_INTERVAL_MS = 5_000;
+const WATCH_READS = 12;
 
 interface WalletFundingCardProps {
   /**
@@ -54,103 +49,109 @@ export function WalletFundingCard({
     [address]
   );
   const { connection } = useLabConnection();
-  const { status: labStatus, ensureDevnet } = useLabDevnetGuard();
+  const { status: labStatus } = useLabDevnetGuard();
 
   const [balance, setBalance] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isAirdropping, setIsAirdropping] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
-  // The faucet's failure, already translated into something to do about it —
-  // a raw 403 JSON body never reaches the learner (#1228 follow-up).
-  const [airdropError, setAirdropError] = useState<FriendlyError | null>(null);
-  const airdropRef = useRef(false);
+  const readingRef = useRef(false);
 
-  // Fetch balance on mount and after airdrop
-  const refreshBalance = useCallback(async () => {
-    if (!publicKey || !connection) return;
-    setIsLoading(true);
-    try {
-      const lamports = await connection.getBalance(publicKey, "confirmed");
-      setBalance(lamports / LAMPORTS_PER_SOL);
-      onBalance?.(lamports);
-    } catch {
-      setBalance(null);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [publicKey, connection, onBalance]);
+  // With a deploy estimate in hand, "enough" is that estimate — not a flat
+  // 5 SOL that is both too much for a small program and no guarantee for a
+  // large one.
+  const targetSol =
+    requiredLamports !== undefined
+      ? requiredLamports / LAMPORTS_PER_SOL
+      : TARGET_SOL;
+  const isReady =
+    balance !== null &&
+    (requiredLamports !== undefined
+      ? balance >= targetSol
+      : balance >= TARGET_SOL - 0.5); // ~4.5 SOL is enough
+  const isReadyRef = useRef(isReady);
+  useEffect(() => {
+    isReadyRef.current = isReady;
+  }, [isReady]);
+
+  // Reads on mount, on the refresh button, and after a return to the tab.
+  // A `background` read keeps the last balance when the RPC does not answer,
+  // and does not start while another read is open.
+  const refreshBalance = useCallback(
+    async (background = false) => {
+      if (!publicKey || !connection) return;
+      if (background && readingRef.current) return;
+      readingRef.current = true;
+      setIsLoading(true);
+      try {
+        const lamports = await connection.getBalance(publicKey, "confirmed");
+        setBalance(lamports / LAMPORTS_PER_SOL);
+        onBalance?.(lamports);
+      } catch {
+        if (!background) setBalance(null);
+      } finally {
+        readingRef.current = false;
+        setIsLoading(false);
+      }
+    },
+    [publicKey, connection, onBalance]
+  );
 
   useEffect(() => {
     refreshBalance();
   }, [refreshBalance]);
 
-  // Cooldown timer
+  // The learner funds the key on the faucet page, in another tab. Back on
+  // this tab, the card reads the balance at once and keeps looking until the
+  // balance is enough or the minute is over.
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setInterval(() => {
-      setCooldown((prev) => prev - 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [cooldown]);
+    if (!publicKey || !connection) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let readsLeft = 0;
 
-  const handleAirdrop = async () => {
-    if (!publicKey || !connection || isAirdropping || cooldown > 0) return;
-    if (airdropRef.current) return;
-    airdropRef.current = true;
-    // Nothing is requested until the lab RPC is known to be on devnet.
-    if (!(await ensureDevnet())) {
-      airdropRef.current = false;
-      return;
-    }
-    setIsAirdropping(true);
-    setToast(null);
-    setAirdropError(null);
+    const stop = () => {
+      if (timer !== undefined) clearInterval(timer);
+      timer = undefined;
+    };
+    const read = () => {
+      readsLeft -= 1;
+      void refreshBalance(true);
+    };
+    const onReturn = () => {
+      stop();
+      if (document.visibilityState !== "visible") return;
+      readsLeft = WATCH_READS;
+      read();
+      timer = setInterval(() => {
+        if (readsLeft <= 0 || isReadyRef.current) {
+          stop();
+          return;
+        }
+        read();
+      }, WATCH_INTERVAL_MS);
+    };
 
-    // No `connection` argument: the airdrop goes to the PUBLIC devnet RPC,
-    // whose limit is per address, while a keyed endpoint meters the
-    // faucet per project — one learner's 2 SOL used to exhaust everyone's day.
-    const result = await createAirdropRequest(publicKey, 2);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, [publicKey, connection, refreshBalance]);
 
-    if (result.success) {
-      setBalance(result.newBalance ?? balance);
-      if (result.newBalance !== undefined) {
-        onBalance?.(Math.round(result.newBalance * LAMPORTS_PER_SOL));
-      }
-      setToast(t("airdropSuccess", { amount: "2" }));
-      setCooldown(COOLDOWN_SECONDS);
-    } else {
-      // Capped again here, defensively — `createAirdropRequest` already caps
-      // what it parses out of the faucet body, but the cooldown timer should
-      // never trust an unbounded number even if that changes upstream.
-      const retryAfter = result.retryAfterSeconds
-        ? Math.min(result.retryAfterSeconds, MAX_RETRY_AFTER_SECONDS)
-        : undefined;
-      setAirdropError(
-        toFriendlyError(
-          result.rateLimited ? "rate limited" : (result.error ?? ""),
-          {
-            source: "airdrop",
-            retryAfterSeconds: retryAfter,
-          }
-        )
-      );
-      if (result.rateLimited) setCooldown(retryAfter ?? 60);
-    }
-
-    airdropRef.current = false;
-    setIsAirdropping(false);
-  };
-
-  const handleOpenFaucet = async () => {
+  // The faucet control is a link, so the browser opens the page itself. A
+  // `window.open` after an awaited copy is blocked by Safari. The copy starts
+  // on the same click and does not hold the link.
+  const copyAddressForFaucet = () => {
     if (!publicKey) return;
     try {
-      await navigator.clipboard.writeText(publicKey.toBase58());
-      setToast(t("faucetToast"));
+      navigator.clipboard.writeText(publicKey.toBase58()).then(
+        () => setToast(t("faucetToast")),
+        () => {}
+      );
     } catch {
-      // clipboard API unavailable — the faucet still opens
+      // No clipboard API: the faucet page still opens.
     }
-    window.open(FAUCET_URL, "_blank", "noopener,noreferrer");
   };
 
   // The lab RPC is not on devnet, or could not say: the lab is paused.
@@ -170,20 +171,8 @@ export function WalletFundingCard({
     );
   }
 
-  // With a deploy estimate in hand, "enough" is that estimate — not a flat
-  // 5 SOL that is both too much for a small program and no guarantee for a
-  // large one.
-  const targetSol =
-    requiredLamports !== undefined
-      ? requiredLamports / LAMPORTS_PER_SOL
-      : TARGET_SOL;
   const progressPercent =
     balance !== null ? Math.min((balance / targetSol) * 100, 100) : 0;
-  const isReady =
-    balance !== null &&
-    (requiredLamports !== undefined
-      ? balance >= targetSol
-      : balance >= TARGET_SOL - 0.5); // ~4.5 SOL is enough
   // Nothing is still needed once the card says ready: without an estimate,
   // "ready" starts half a SOL below the suggested balance.
   const shortfall = isReady
@@ -230,7 +219,7 @@ export function WalletFundingCard({
         <div className="space-y-1">
           <Progress value={progressPercent} className="h-2" />
           {/* "Ready" is a claim about the balance, so it only appears when the
-              balance actually covers the deploy — never above an error. */}
+              balance covers the deploy. */}
           {isReady && (
             <p className="text-right text-xs font-semibold text-success">
               {t("readyForDeploy")}
@@ -238,49 +227,33 @@ export function WalletFundingCard({
           )}
         </div>
 
-        {airdropError && (
-          <div className="space-y-1">
-            <DeployErrorNotice error={airdropError} />
-            {/* Usable even while the airdrop button is cooling down — the
-                faucet imposes its own limit, not this button's. */}
-            <a
-              href={FAUCET_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-block text-xs font-medium text-primary hover:underline"
-            >
-              faucet.solana.com
-            </a>
-          </div>
-        )}
-
         {toast && (
           <p role="status" aria-live="polite" className="text-sm text-success">
             {toast}
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <Button
-            onClick={handleAirdrop}
-            disabled={isAirdropping || cooldown > 0}
-            className="flex-1"
+            asChild
+            className="h-auto min-h-9 flex-1 whitespace-normal text-center"
             variant={isReady ? "outline" : "default"}
           >
-            {isAirdropping
-              ? t("requesting")
-              : cooldown > 0
-                ? `${t("requestAirdrop")} (${cooldown}s)`
-                : t("requestAirdrop")}
-          </Button>
-          <Button onClick={handleOpenFaucet} variant="outline">
-            {t("openFaucet")}
+            <a
+              href={FAUCET_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={copyAddressForFaucet}
+            >
+              {t("openFaucet")}
+            </a>
           </Button>
           <Button
-            onClick={refreshBalance}
+            onClick={() => void refreshBalance()}
             disabled={isLoading}
             variant="outline"
             size="icon"
+            className="shrink-0"
             aria-label={t("refreshBalance")}
           >
             <ArrowClockwise

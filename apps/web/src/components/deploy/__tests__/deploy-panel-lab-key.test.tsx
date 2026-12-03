@@ -99,7 +99,6 @@ vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
   resumeDeployment: h.resumeDeployment,
   closeBuffer: h.closeBuffer,
   estimateDeployCost: h.estimateDeployCost,
-  createAirdropRequest: vi.fn(),
 }));
 
 vi.mock("@/lib/gamification/celebration", () => ({ celebrate: vi.fn() }));

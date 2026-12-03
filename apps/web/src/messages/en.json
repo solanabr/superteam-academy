@@ -875,25 +875,13 @@
     "walletFunding": {
       "title": "Fund Your Wallet",
       "balance": "Balance",
-      "requestAirdrop": "Request Airdrop",
-      "requesting": "Requesting...",
-      "airdropSuccess": "+{amount} SOL received!",
-      "rateLimited": "Devnet faucet is busy. Wait {seconds}s and try again.",
-      "rateLimitedWithFaucet": "CLI airdrop is rate-limited. Connect GitHub and use the web faucet instead.",
-      "faucetHint": "Connect GitHub and use the web faucet:",
-      "networkError": "Network error. Please retry.",
       "readyForDeploy": "Ready for deployment!",
-      "needMoreSol": "Need ~{amount} more SOL",
       "refreshBalance": "Refresh",
-      "copyAddress": "Copy address",
-      "addressCopied": "Copied!",
-      "rateLimitedRetryAfter": "Devnet faucet is rate-limited. Try again in {seconds}s, or use the web faucet.",
       "required": "Needed for this deploy",
       "suggested": "Suggested balance",
       "shortfall": "Still needed",
-      "openFaucet": "Open faucet",
-      "faucetToast": "Address copied — paste it into the faucet.",
-      "cooldown": "Try again in {seconds}s"
+      "openFaucet": "Get test SOL at faucet.solana.com",
+      "faucetToast": "Address copied — paste it into the faucet."
     },
     "deployment": {
       "deployToDevnet": "Deploy to Devnet",
@@ -994,8 +982,6 @@
       "yourProgram": "Your Deployed Program"
     },
     "errors": {
-      "airdropRateLimited": "The devnet faucet is busy. Try again in about {seconds}s, or use the web faucet.",
-      "airdropFailed": "The airdrop didn't go through. Try again, or use the web faucet.",
       "walletRateLimited": "The wallet service is busy. We're waiting and asking again for you — nothing was lost.",
       "sessionExpired": "Your sign-in expired mid-deploy. Sign in again and the upload carries on from where it stopped.",
       "buildExpired": "This build is no longer available. Build your program again, then deploy.",

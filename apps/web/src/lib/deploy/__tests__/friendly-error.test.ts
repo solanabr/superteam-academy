@@ -3,36 +3,6 @@ import messages from "@/messages/en.json";
 import { toFriendlyError, type FriendlyErrorKey } from "../friendly-error";
 
 describe("toFriendlyError", () => {
-  it("maps a rate-limited airdrop with the faucet's retry-after", () => {
-    const friendly = toFriendlyError(
-      "Airdrop failed after 3 attempts: 429 Too Many Requests",
-      { source: "airdrop", retryAfterSeconds: 42 }
-    );
-    expect(friendly).toEqual({
-      key: "airdropRateLimited",
-      params: { seconds: "42" },
-      action: "wait",
-    });
-  });
-
-  it("treats the faucet's 403 as a rate limit, with a default wait", () => {
-    const friendly = toFriendlyError(
-      'Airdrop failed after 3 attempts: 403 : {"jsonrpc":"2.0","error":{"code":429}}',
-      { source: "airdrop" }
-    );
-    expect(friendly.key).toBe("airdropRateLimited");
-    expect(friendly.params.seconds).toBe("60");
-    expect(friendly.raw).toBeUndefined();
-  });
-
-  it("maps a generic airdrop failure to a retry", () => {
-    const friendly = toFriendlyError(new Error("fetch failed"), {
-      source: "airdrop",
-    });
-    expect(friendly.key).toBe("airdropFailed");
-    expect(friendly.action).toBe("retry");
-  });
-
   it("maps the wallet service throttle to an automatic wait", () => {
     const friendly = toFriendlyError(new Error("WalletApiError: Rate limited"));
     expect(friendly).toEqual({
@@ -84,10 +54,6 @@ describe("toFriendlyError", () => {
 
   it("never carries a raw message on a mapped failure", () => {
     const raws = [
-      [
-        'Airdrop failed after 3 attempts: 403 : {"jsonrpc":"2.0"}',
-        { source: "airdrop" as const },
-      ],
       ["WalletApiError: Rate limited", {}],
       ["Session expired", {}],
       ["Build not found (404)", {}],
@@ -102,8 +68,6 @@ describe("toFriendlyError", () => {
   it("has copy for every key it can produce", () => {
     const en: Record<string, string> = messages.deploy.errors;
     const keys: FriendlyErrorKey[] = [
-      "airdropRateLimited",
-      "airdropFailed",
       "walletRateLimited",
       "sessionExpired",
       "buildExpired",

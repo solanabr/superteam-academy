@@ -23,18 +23,10 @@ function wrap(ui: React.ReactNode) {
 
 describe("DeployErrorNotice", () => {
   it("shows the mapped sentence, never the raw failure", () => {
-    const raw =
-      'Airdrop failed after 3 attempts: 403 : {"jsonrpc":"2.0","error":{}}';
-    wrap(
-      <DeployErrorNotice
-        error={toFriendlyError(raw, {
-          source: "airdrop",
-          retryAfterSeconds: 30,
-        })}
-      />
-    );
+    const raw = 'Build not found (404): {"jsonrpc":"2.0","error":{}}';
+    wrap(<DeployErrorNotice error={toFriendlyError(raw)} />);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "The devnet faucet is busy. Try again in about 30s"
+      "This build is no longer available. Build your program again, then deploy."
     );
     expect(screen.queryByText(/jsonrpc/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Show details/)).not.toBeInTheDocument();
