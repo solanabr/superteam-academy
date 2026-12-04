@@ -37,6 +37,7 @@ import { scheduleQuestEvaluation } from "@/lib/gamification/quest-evaluation";
 import { recoveredCompletedAt } from "@/lib/lessons/recovered-completion";
 import { isPlatformFrozen } from "@/lib/platform/freeze";
 import { platformFrozenResponse } from "@/lib/platform/freeze-http";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 
 // Grading a buildable block waits up to 130s on the build server here, then still
 // has an on-chain tx to send. 300 is the Vercel plan ceiling, as in api/build-program.
@@ -630,6 +631,11 @@ export async function POST(request: NextRequest) {
             },
             { status: 429, headers: { "Retry-After": "30" } }
           );
+        }
+        // Over a daily spend cap, or a paying wallet is under its floor.
+        // Nothing was signed; answered like a freeze.
+        if (err instanceof PlatformSpendRefusedError) {
+          return platformFrozenResponse();
         }
         throw err;
       }

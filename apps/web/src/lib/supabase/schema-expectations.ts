@@ -383,6 +383,14 @@ export const SCHEMA_EXPECTATIONS: readonly SchemaExpectation[] = [
       "XP token account funding slot — a missing XP token account is not funded without it, so new wallets can't complete a lesson",
   },
   {
+    kind: "rpc",
+    rpc: "reserve_platform_spend",
+    args: { p_kind: "schema_probe", p_lamports: 0, p_cap_lamports: 1 },
+    migration: "20261201120000_platform_spend_budget.sql",
+    description:
+      "daily cap per platform-paid SOL action — every sponsored, signed or uploaded action refuses without it",
+  },
+  {
     kind: "table",
     table: "events",
     migration: "20261112120000_events.sql",

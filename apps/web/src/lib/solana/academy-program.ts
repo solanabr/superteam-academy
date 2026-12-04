@@ -20,6 +20,17 @@ import {
   recordPlatformTx,
   type SpendContext,
 } from "@/lib/platform-spend/ledger";
+import {
+  releasePlatformSpend,
+  reservePlatformSpend,
+} from "@/lib/platform-spend/budget";
+import {
+  ACHIEVEMENT_RECEIPT_RENT_LAMPORTS,
+  CORE_ASSET_RENT_LAMPORTS,
+  XP_TOKEN_ACCOUNT_RENT_LAMPORTS,
+  txFeeLamports,
+  type SpendHold,
+} from "@/lib/platform-spend/spend-cost";
 import IDL from "./idl/superteam_academy_vnext.json";
 import {
   findConfigPDA,
@@ -177,19 +188,26 @@ export function getPlatformFeePayer(): Promise<FeePayer> {
   }));
 }
 
-/** Send a backend-signed academy transaction through the spend ledger. */
+/**
+ * Send a backend-signed academy transaction through the spend ledger. `rent`
+ * is the upper bound on the rent platform keys pay, and the keys other than
+ * the fee payer that pay it (see sendPlatformTransaction).
+ */
 function sendAcademyTx(
   tx: Transaction,
   feePayer: FeePayer,
   signers: Keypair[],
   computeUnits: number,
-  context: SpendContext
+  context: SpendContext,
+  rent: { lamports: number; payers?: PublicKey[] } = { lamports: 0 }
 ): Promise<string> {
   return sendPlatformTransaction(getConnection(), tx, {
     feePayer,
     signers,
     computeUnits,
     context,
+    rentLamports: rent.lamports,
+    rentPayers: rent.payers,
     idlErrors: idlErrors(),
   });
 }
@@ -371,6 +389,11 @@ export async function finalizeCourse(
       action: "finalize",
       wallet: learner.toBase58(),
       courseId,
+    },
+    {
+      lamports: creatorAccount.createInstruction
+        ? XP_TOKEN_ACCOUNT_RENT_LAMPORTS
+        : 0,
     }
   );
 }
@@ -431,7 +454,8 @@ export async function issueCredential(
       action: "credential",
       wallet: learner.toBase58(),
       courseId,
-    }
+    },
+    { lamports: CORE_ASSET_RENT_LAMPORTS, payers: [signer.publicKey] }
   );
 
   return { signature: sig, mintAddress: credentialAsset.publicKey };
@@ -551,7 +575,11 @@ export async function awardAchievement(
     feePayer,
     [signer, assetKeypair],
     COMPUTE_UNIT_LIMITS.awardAchievement,
-    { action: "achievement", wallet: recipient.toBase58() }
+    { action: "achievement", wallet: recipient.toBase58() },
+    {
+      lamports: ACHIEVEMENT_RECEIPT_RENT_LAMPORTS + CORE_ASSET_RENT_LAMPORTS,
+      payers: [signer.publicKey],
+    }
   );
 
   return { signature: sig, assetAddress: assetKeypair.publicKey };
@@ -570,6 +598,11 @@ export interface SignedRewardXpTx {
   payerRole: PayerRole;
   /** The learner receiving the XP (base58). */
   recipient: string;
+  /**
+   * The fee booked against the daily XP mint cap. Release it with
+   * releasePlatformSpend when the bytes are never sent.
+   */
+  hold: SpendHold;
 }
 
 // reward_xp has no receipt PDA and no nonce, so the chain cannot tell a retry
@@ -608,6 +641,19 @@ export async function buildSignedRewardXpTx(
   });
   transaction.recentBlockhash = blockhash;
   transaction.feePayer = feePayer.keypair.publicKey;
+
+  const signatures = feePayer.keypair.publicKey.equals(signer.publicKey)
+    ? 1
+    : 2;
+  const hold = await reservePlatformSpend(connection, {
+    kind: "xp_mint",
+    lamports: txFeeLamports(
+      signatures,
+      COMPUTE_UNIT_LIMITS.rewardXp,
+      microLamports
+    ),
+    payers: [feePayer.keypair.publicKey],
+  });
   transaction.sign(feePayer.keypair, signer);
 
   const signature = transaction.signature;
@@ -623,6 +669,7 @@ export async function buildSignedRewardXpTx(
     payer: feePayer.keypair.publicKey.toBase58(),
     payerRole: feePayer.role,
     recipient: recipient.toBase58(),
+    hold,
   };
 }
 
@@ -678,6 +725,7 @@ export async function sendSignedTransaction(
     // forwarded the transaction, so it propagates unchanged and the caller
     // keeps its reservation rather than risking a second mint.
     if (err instanceof SendTransactionError) {
+      await releasePlatformSpend(tx.hold);
       throw new TransactionNotBroadcastError(tx.signature, err);
     }
     await record();

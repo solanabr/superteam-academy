@@ -22,6 +22,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/platform-spend/ledger", () => ({
   findSponsorshipRows: h.findLive,
@@ -373,6 +377,54 @@ describe("buildSponsoredEnrollTransaction", () => {
   it("declines when a concurrent request reserved the slot first", async () => {
     h.reserve.mockResolvedValue("conflict");
     await expect(build()).resolves.toEqual({ ok: false, reason: "in_flight" });
+  });
+
+  it("books the fee and the rent against the sponsorship cap before signing", async () => {
+    const { reservePlatformSpend } =
+      await import("@/lib/platform-spend/budget");
+    const reserve = vi.mocked(reservePlatformSpend);
+    reserve.mockClear();
+
+    const result = await build();
+
+    expect(result.ok).toBe(true);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    const [, request] = reserve.mock.calls[0]!;
+    expect(request.kind).toBe("enroll_sponsor");
+    // At least the Enrollment PDA's rent and two signatures.
+    expect(request.lamports).toBeGreaterThanOrEqual(1_997_520 + 10_000);
+    expect(request.payers).toHaveLength(1);
+    // Booked before the once-per slot is reserved.
+    expect(reserve.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.reserve.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it("returns the hold when a concurrent request reserved the slot first", async () => {
+    const { releasePlatformSpend } =
+      await import("@/lib/platform-spend/budget");
+    const release = vi.mocked(releasePlatformSpend);
+    release.mockClear();
+    h.reserve.mockResolvedValue("conflict");
+
+    await build();
+
+    expect(release).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "enroll_sponsor" })
+    );
+  });
+
+  it("refuses with nothing signed when the cap or the floor refuses", async () => {
+    const { reservePlatformSpend } =
+      await import("@/lib/platform-spend/budget");
+    const { PlatformSpendRefusedError } =
+      await import("@/lib/platform-spend/spend-cost");
+    vi.mocked(reservePlatformSpend).mockRejectedValueOnce(
+      new PlatformSpendRefusedError("enroll_sponsor", "floor")
+    );
+
+    await expect(build()).rejects.toBeInstanceOf(PlatformSpendRefusedError);
+    expect(h.reserve).not.toHaveBeenCalled();
   });
 
   it("refuses to sponsor when the once-per check cannot read the ledger", async () => {

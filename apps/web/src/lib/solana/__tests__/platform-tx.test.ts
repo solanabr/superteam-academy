@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 vi.mock("@/lib/platform-spend/ledger", () => ({ recordPlatformTx: h.record }));
 vi.mock("../priority-fee", () => ({ estimatePriorityFee: h.estimate }));
 
@@ -231,5 +235,145 @@ describe("sendPlatformTransaction", () => {
     expect(err).toBeInstanceOf(ProgramError);
     expect((err as ProgramError).code).toBe(6003);
     expect((err as ProgramError).msg).toBe("Lesson already completed");
+  });
+});
+
+describe("sendPlatformTransaction — daily spend cap and balance floor", () => {
+  async function budget() {
+    const mod = await import("@/lib/platform-spend/budget");
+    return {
+      reserve: vi.mocked(mod.reservePlatformSpend),
+      release: vi.mocked(mod.releasePlatformSpend),
+    };
+  }
+
+  beforeEach(async () => {
+    const { reserve, release } = await budget();
+    reserve.mockClear();
+    release.mockClear();
+  });
+
+  it("books the fee and the rent for the action's kind before it signs", async () => {
+    const { reserve } = await budget();
+    const { conn, connection } = fakeConnection();
+    const tx = buildTx();
+
+    await sendPlatformTransaction(connection, tx, {
+      feePayer: { keypair: sponsor, role: "sponsor" },
+      signers: [backend],
+      computeUnits: 150_000,
+      context: { action: "achievement", wallet: "LearnerWallet" },
+      rentLamports: 5_000_000,
+      rentPayers: [backend.publicKey],
+    });
+
+    expect(reserve).toHaveBeenCalledTimes(1);
+    const [, request] = reserve.mock.calls[0]!;
+    // Two signatures, plus 150k CU at 25,000 micro-lamports, plus the rent.
+    expect(request.kind).toBe("achievement");
+    expect(request.lamports).toBe(2 * 5_000 + 3_750 + 5_000_000);
+    expect(request.payers.map((p) => p.toBase58())).toEqual([
+      sponsor.publicKey.toBase58(),
+      backend.publicKey.toBase58(),
+    ]);
+    // Booked before the broadcast.
+    expect(reserve.mock.invocationCallOrder[0]!).toBeLessThan(
+      conn.sendRawTransaction.mock.invocationCallOrder[0]!
+    );
+  });
+
+  it("signs and sends nothing when the cap or the floor refuses", async () => {
+    const { reserve } = await budget();
+    const { PlatformSpendRefusedError } =
+      await import("@/lib/platform-spend/spend-cost");
+    reserve.mockRejectedValueOnce(
+      new PlatformSpendRefusedError("complete_lesson", "cap")
+    );
+    const { conn, connection } = fakeConnection();
+    const tx = buildTx();
+
+    await expect(
+      sendPlatformTransaction(connection, tx, {
+        feePayer: { keypair: sponsor, role: "sponsor" },
+        signers: [backend],
+        computeUnits: 80_000,
+        context,
+      })
+    ).rejects.toBeInstanceOf(PlatformSpendRefusedError);
+    expect(tx.signature).toBeNull();
+    expect(conn.sendRawTransaction).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("returns the hold when the node refuses the broadcast", async () => {
+    const { release } = await budget();
+    const { conn, connection } = fakeConnection();
+    conn.sendRawTransaction.mockRejectedValue(
+      new SendTransactionError({
+        action: "simulate",
+        signature: "",
+        transactionMessage: "Transaction simulation failed",
+        logs: [],
+      })
+    );
+
+    await expect(
+      sendPlatformTransaction(connection, buildTx(), {
+        feePayer: { keypair: sponsor, role: "sponsor" },
+        signers: [backend],
+        computeUnits: 80_000,
+        context,
+      })
+    ).rejects.toBeInstanceOf(SendTransactionError);
+    expect(release).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "complete_lesson" })
+    );
+  });
+
+  it("returns the hold when beforeSend stops the send", async () => {
+    const { release } = await budget();
+    const { conn, connection } = fakeConnection();
+
+    await expect(
+      sendPlatformTransaction(connection, buildTx(), {
+        feePayer: { keypair: sponsor, role: "sponsor" },
+        computeUnits: 50_000,
+        context: { action: "xp_account_fund", wallet: "LearnerWallet" },
+        beforeSend: async () => {
+          throw new Error("slot taken");
+        },
+      })
+    ).rejects.toThrow("slot taken");
+    expect(conn.sendRawTransaction).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the hold when the send may have landed", async () => {
+    const { release } = await budget();
+    const { conn, connection } = fakeConnection();
+    conn.sendRawTransaction.mockRejectedValue(new Error("ECONNRESET"));
+
+    await expect(
+      sendPlatformTransaction(connection, buildTx(), {
+        feePayer: { keypair: sponsor, role: "sponsor" },
+        signers: [backend],
+        computeUnits: 80_000,
+        context,
+      })
+    ).rejects.toThrow("ECONNRESET");
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("books nothing for an action outside the learner-paid kinds", async () => {
+    const { reserve } = await budget();
+    const { connection } = fakeConnection();
+
+    await sendPlatformTransaction(connection, buildTx(), {
+      feePayer: { keypair: sponsor, role: "authority" },
+      signers: [backend],
+      computeUnits: 60_000,
+      context: { action: "admin_course_write" },
+    });
+    expect(reserve).not.toHaveBeenCalled();
   });
 });

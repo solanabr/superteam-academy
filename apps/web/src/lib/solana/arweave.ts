@@ -22,6 +22,10 @@
  *   - devnet  → free, but data is NOT permanent (Irys devnet prunes after ~60d)
  *   - mainnet → permanent, paid in SOL from the uploader wallet's Irys balance
  *
+ * Each upload is booked against the daily metadata upload cap before it runs,
+ * and the uploader wallet is held to the balance floor
+ * (lib/platform-spend/budget.ts). A refusal falls back to the app-served URL.
+ *
  * If `ARWEAVE_UPLOADER_SECRET` is absent OR malformed,
  * `uploadCertificateMetadata` returns `null` so the caller can fall back to the
  * app-served metadata URL. Mint must keep working before Arweave is provisioned
@@ -32,13 +36,15 @@
  */
 import "server-only";
 
-import { Keypair } from "@solana/web3.js";
+import { Connection, Keypair } from "@solana/web3.js";
 import { createUmi } from "@metaplex-foundation/umi-bundle-defaults";
 import { keypairIdentity } from "@metaplex-foundation/umi";
 import { fromWeb3JsKeypair } from "@metaplex-foundation/umi-web3js-adapters";
 import { irysUploader } from "@metaplex-foundation/umi-uploader-irys";
 import { serverEnv } from "@/lib/env.server";
 import { mainnetBySignals } from "@/lib/solana/network";
+import { reservePlatformSpend } from "@/lib/platform-spend/budget";
+import { METADATA_UPLOAD_LAMPORTS } from "@/lib/platform-spend/spend-cost";
 
 // Irys node URLs. Devnet uploads are free (funded with devnet SOL) but are
 // pruned after ~60 days — only mainnet gives true permanence.
@@ -108,7 +114,8 @@ function getUploaderKeypair(): Keypair | null {
  * resolves.
  *
  * Returns `null` when `ARWEAVE_UPLOADER_SECRET` is unset or malformed, the
- * upload fails, OR the uploader hands back a missing/non-`https` URL —
+ * daily upload cap or the balance floor refuses the upload, the upload fails,
+ * OR the uploader hands back a missing/non-`https` URL —
  * signalling the caller to fall back to the app-served metadata URL. NEVER
  * throws: pinning is best-effort, so a misconfigured secret, a transient Irys
  * outage, or an unfunded wallet does not block minting (and does not leave an
@@ -138,6 +145,25 @@ export async function uploadCertificateMetadata(
     process.env.NEXT_PUBLIC_SOLANA_NETWORK,
     serverEnv.SOLANA_RPC_URL
   );
+
+  // The uploader wallet funds Irys, so it is the payer held to the floor. The
+  // hold is kept when the upload fails: the wallet may have funded Irys first.
+  try {
+    await reservePlatformSpend(
+      new Connection(serverEnv.SOLANA_RPC_URL, "confirmed"),
+      {
+        kind: "metadata_upload",
+        lamports: METADATA_UPLOAD_LAMPORTS,
+        payers: [keypair.publicKey],
+      }
+    );
+  } catch {
+    // reservePlatformSpend logged the refusal.
+    console.warn(
+      "[arweave] metadata upload refused by the spend cap or balance floor — falling back to app-served metadata."
+    );
+    return null;
+  }
 
   try {
     const umi = createUmi(serverEnv.SOLANA_RPC_URL)
