@@ -13,6 +13,17 @@
 //! declares is not read, because rustc does not compile it (the web app's cache nonce
 //! file `/src/_nonce.rs`, for example).
 //!
+//! The emitter reads a bare name through tables of the whole crate, so it accepts only
+//! the `use` forms that keep a bare name to one meaning:
+//! - `use anchor_lang::prelude::*;`
+//! - `use super::*;` and `use crate::*;`
+//! - an import of names, with no rename, from a crate in `emitter::EXTERN_CRATES`
+//!   (`use anchor_lang::system_program::{transfer, Transfer};`), when no name is also
+//!   a name of the prelude, of Anchor (`ANCHOR_NAMES`) or of an item or module of the
+//!   crate.
+//!
+//! Every other `use` gives `idl: null`.
+//!
 //! A wrong IDL is worse than none. When the emitter cannot read an item exactly, the
 //! response has `idl: null` for the whole program. That happens for:
 //! - a request with no `/src/lib.rs`, or with one path twice;
@@ -27,13 +38,10 @@
 //!   `declare_program!` and every other macro in item position except `declare_id!`;
 //! - a `#[cfg]` or `#[cfg_attr]` attribute, a raw identifier (`r#name`), or an
 //!   identifier longer than `MAX_IDENT_BYTES`, anywhere in a file the emitter reads;
-//! - an import that can change what a name means: any `use .. as ..`, `extern crate`, a
-//!   path into the crate that goes through an item that is not a module
-//!   (`use crate::Kind::*`, which imports enum variants), a glob import from a path
-//!   other than `crate`, `self`, `super`, a module of the crate or
-//!   `anchor_lang::prelude`, and an import from another crate of a name the emitter
-//!   reads (an item or module name of the crate, `ID`, `id`, `System`, a sysvar, an
-//!   account type such as `Program` or `Account`, `Pubkey`, `Vec`, `Option`, ..);
+//! - a `use` outside the forms above, and `extern crate`;
+//! - a module with the name of a prelude or Anchor name (`clock`, `system_program`), a
+//!   module and an item with one name, and a crate type with the name of a built-in
+//!   type (`String`, `Pubkey`, `Option`, `u8`, ..);
 //! - a crate item that the IDL names and that has the name of an `anchor_lang::prelude`
 //!   item, because a module that imports only the prelude reads the prelude's item;
 //! - a field of type `UncheckedAccount` or `AccountInfo` in a `#[derive(Accounts)]`
@@ -51,8 +59,7 @@
 //! - an account address that needs evaluation: a program other than `System`, or an
 //!   `address = ..` other than `ID`, `crate::ID`, `id()`, `crate::id()` or a
 //!   `pubkey!` const of the crate;
-//! - `System`, a sysvar, `ID` or `id` that the crate defines itself or may import from
-//!   another crate;
+//! - `System`, a sysvar, `ID` or `id` that the crate defines itself;
 //! - a const that a seed or an `address` reads, when a function of the crate has the
 //!   same name;
 //! - `LazyAccount`, `InterfaceAccount`, `Migration`, associated-token constraints and

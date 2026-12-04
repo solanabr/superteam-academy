@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::Semaphore;
@@ -140,7 +140,7 @@ pub struct Ping<'info> {{
 }
 
 /// A program with a const `a::SEED` and an enum variant `Kind::SEED` whose bytes differ.
-/// Module `b` has `import`, and its `Ping` has a PDA with the seed `SEED.as_ref()`.
+/// The crate root has `import`, and `Ping` has a PDA with the seed `SEED.as_ref()`.
 fn seed_import(import: &str) -> String {
     format!(
         r#"use anchor_lang::prelude::*;
@@ -163,46 +163,13 @@ impl AsRef<[u8]> for Kind {{
         b"real"
     }}
 }}
-pub use b::*;
-pub mod b {{
-    use anchor_lang::prelude::*;
-    {import}
-    #[derive(Accounts)]
-    pub struct Ping<'info> {{
-        pub signer: Signer<'info>,
-        /// CHECK: test
-        #[account(seeds = [SEED.as_ref()], bump)]
-        pub pda: UncheckedAccount<'info>,
-    }}
-}}
-"#
-    )
-}
-
-/// A program whose `Ping` accounts are in module `m`, with `import` in that module.
-/// `Ping` has an account whose `address` is `ID`.
-fn ping_in_module(import: &str) -> String {
-    format!(
-        r#"use anchor_lang::prelude::*;
-declare_id!("Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS");
-#[program]
-pub mod p {{
-    use super::*;
-    pub fn ping(_ctx: Context<Ping>) -> Result<()> {{
-        Ok(())
-    }}
-}}
-pub use m::*;
-pub mod m {{
-    use super::*;
-    {import}
-    #[derive(Accounts)]
-    pub struct Ping<'info> {{
-        pub signer: Signer<'info>,
-        /// CHECK: test
-        #[account(address = ID)]
-        pub me: UncheckedAccount<'info>,
-    }}
+{import}
+#[derive(Accounts)]
+pub struct Ping<'info> {{
+    pub signer: Signer<'info>,
+    /// CHECK: test
+    #[account(seeds = [SEED.as_ref()], bump)]
+    pub pda: UncheckedAccount<'info>,
 }}
 "#
     )
@@ -322,6 +289,20 @@ fn golden_module_items() {
     assert_eq!(idl, expected("module_items"));
     assert_eq!(idl["events"][0]["name"], "Pinged");
     assert_eq!(idl["errors"].as_array().unwrap().len(), 2);
+}
+
+/// A lesson solution with a system program CPI, PDAs, `has_one` and an `#[error_code]`,
+/// plus its harness as module `_verify`. The expected IDL is from one real `idl-build`
+/// run on a crate with the same two files.
+#[tokio::test]
+async fn golden_vault_solution() {
+    let files = request("vault_solution", &["lib.rs", "_verify.rs"]);
+    let lib = fixture("vault_solution", "lib.rs");
+    assert!(lib.contains("use anchor_lang::system_program::{transfer, Transfer};"));
+    let (_semaphore, slot) = slot();
+    let idl = value(for_build(true, &files, slot).await).unwrap();
+    assert_eq!(idl, expected("vault_solution"));
+    assert_eq!(idl["instructions"].as_array().unwrap().len(), 3);
 }
 
 #[test]
@@ -505,6 +486,11 @@ fn module_files_the_emitter_does_not_read_give_no_idl() {
             "raw identifier in a module file",
             verify_with("pub struct r#Extra;\n"),
             "/src/_verify.rs: raw identifiers",
+        ),
+        (
+            "import through self in a module file",
+            verify_with("pub mod inner { pub const X: u8 = 1; }\npub use self::inner::X;\n"),
+            "import of `X` from `self::inner` is not supported",
         ),
         (
             "use .. as in a module file",
@@ -1061,26 +1047,126 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
         (
             "import of an enum variant",
             seed_import("use crate::Kind::SEED;"),
-            "import path `crate::Kind` goes through an item that is not a module",
+            "import of `SEED` from `crate::Kind` is not supported",
         ),
         (
             "glob import of enum variants",
             seed_import("use crate::Kind::*;"),
-            "import path `crate::Kind` goes through an item that is not a module",
+            "glob import `crate::Kind::*` is not supported",
+        ),
+        (
+            "import of an enum variant through super",
+            base.replace("    use super::*;\n", "    use super::*;\n    use super::Kind::SEED;\n"),
+            "import of `SEED` from `super::Kind` is not supported",
         ),
         (
             "glob import of enum variants with self",
             program("", "", "pub enum Kind { A }\nuse self::Kind::*;"),
-            "import path `self::Kind` goes through an item that is not a module",
+            "glob import `self::Kind::*` is not supported",
         ),
         (
-            "import through a module that is also an item name",
+            "import of a const through crate modules",
+            seed_import("use crate::a::SEED;"),
+            "import of `SEED` from `crate::a` is not supported",
+        ),
+        (
+            "import of a module with self in a group",
+            program(
+                ", c: Cfg",
+                "",
+                "pub mod state { use super::*; pub mod inner { use super::*; #[derive(AnchorSerialize, AnchorDeserialize)] pub struct Cfg { pub x: u8 } } }\nuse crate::state::inner::{self, Cfg};",
+            ),
+            "import of `inner` from `crate::state` is not supported",
+        ),
+        (
+            "import through super and modules",
+            base.replace(
+                "    use super::*;\n",
+                "    use super::*;\n    use super::state::Cfg;\n",
+            ),
+            "import of `Cfg` from `super::state` is not supported",
+        ),
+        (
+            "pub use chain of globs",
             program(
                 "",
                 "",
-                "pub mod m { pub mod Kind { pub const X: u8 = 1; } }\npub struct Kind;\nuse crate::m::Kind::X;",
+                "pub mod state { pub const X: u8 = 1; }\npub mod re { pub use crate::state::*; }\nuse crate::re::*;",
             ),
-            "import path `crate::m::Kind` goes through an item that is not a module",
+            "glob import `crate::state::*` is not supported",
+        ),
+        (
+            "glob import from a crate module",
+            program("", "", "pub mod state { pub const X: u8 = 1; }\npub use state::*;"),
+            "glob import `state::*` is not supported",
+        ),
+        (
+            "use .. as of an enum variant",
+            program("", "", "pub enum Kind { SEED }\npub use Kind::SEED as _x;"),
+            "`use SEED as _x` is not supported",
+        ),
+        (
+            "import from a crate module with a prelude name",
+            program(", e: Epoch", "", "").replace(
+                "    use super::*;\n",
+                "    use super::*;\n    use clock::Epoch;\n",
+            ) + "pub mod a { pub mod clock {} }\npub mod c { use super::*; #[derive(AnchorSerialize, AnchorDeserialize)] pub struct Epoch { pub x: u8 } }\n",
+            "import of `Epoch` from `clock` is not supported",
+        ),
+        (
+            "import from a crate module with a prelude name through super",
+            base.replace(
+                "    use super::*;\n",
+                "    use super::*;\n    use super::clock::Epoch;\n",
+            ),
+            "import of `Epoch` from `super::clock` is not supported",
+        ),
+        (
+            "import from a crate module with a prelude name through crate",
+            base.replace(
+                "    use super::*;\n",
+                "    use super::*;\n    use crate::clock::Epoch;\n",
+            ),
+            "import of `Epoch` from `crate::clock` is not supported",
+        ),
+        (
+            "module with a prelude name",
+            program("", "", "pub mod a { pub mod clock {} }"),
+            "module `clock` has the name of a prelude or `declare_id!` item",
+        ),
+        (
+            "module with an Anchor name",
+            program("", "", "pub mod id {}"),
+            "module `id` has the name of a prelude or `declare_id!` item",
+        ),
+        (
+            "a module and an item with one name",
+            program("", "", "pub mod m { pub mod Kind {} }\npub struct Kind;"),
+            "a module and an item are both named `Kind`",
+        ),
+        (
+            "crate type with the name of a built-in type",
+            program(
+                ", s: String",
+                "",
+                "#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct String { pub x: u8 }",
+            ),
+            "`String` is the name of a built-in type",
+        ),
+        (
+            "explicit import from the prelude",
+            program("", "", "use anchor_lang::prelude::System;"),
+            "import of `System` from `anchor_lang::prelude` is not supported",
+        ),
+        (
+            "import of a prelude module name",
+            program("", "", "use anchor_lang::system_program;"),
+            "import of `system_program` from `anchor_lang` is not supported",
+        ),
+        (
+            "import from a crate that is not a dependency",
+            program("", "", "use solana_program::pubkey::Pubkey;"),
+            "import of `Pubkey` from `solana_program::pubkey` is not supported",
         ),
         (
             "identifier over the length limit",
@@ -1094,12 +1180,20 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
         ),
         (
             "ID imported from anchor_lang in a module",
-            ping_in_module("use anchor_lang::system_program::ID;"),
+            program(
+                "",
+                "",
+                "pub mod m {\n    use super::*;\n    use anchor_lang::system_program::ID;\n}",
+            ),
             "import of `ID` from `anchor_lang::system_program` is not supported",
         ),
         (
             "glob import from anchor_lang in a module",
-            ping_in_module("use anchor_lang::system_program::*;"),
+            program(
+                "",
+                "",
+                "pub mod m {\n    use anchor_lang::prelude::*;\n    use anchor_lang::system_program::*;\n}",
+            ),
             "glob import `anchor_lang::system_program::*` is not supported",
         ),
         (
@@ -1342,19 +1436,19 @@ fn common_program_forms_still_get_an_idl() {
             ),
         ),
         (
-            "System imported from the prelude",
-            program(
-                "",
-                "    pub system_program: Program<'info, System>,",
-                "use anchor_lang::prelude::System;",
-            ),
-        ),
-        (
             "imports for a system program CPI",
             program(
                 "",
                 "    pub system_program: Program<'info, System>,",
-                "use anchor_lang::system_program;\nuse anchor_lang::system_program::{transfer, Transfer};",
+                "use anchor_lang::system_program::{transfer, Transfer};",
+            ),
+        ),
+        (
+            "import from std and a module that imports the crate root",
+            program(
+                "",
+                "",
+                "use std::collections::BTreeMap;\npub mod helpers {\n    use crate::*;\n    pub fn size() -> usize { BTreeMap::<u8, u8>::new().len() }\n}",
             ),
         ),
         (
@@ -1370,27 +1464,11 @@ fn common_program_forms_still_get_an_idl() {
             ),
         ),
         (
-            "import of a type from a crate module",
-            program(
-                ", c: Config",
-                "",
-                "pub mod state {\n    use super::*;\n    #[derive(AnchorSerialize, AnchorDeserialize)]\n    pub struct Config { pub x: u8 }\n}\nuse crate::state::Config;",
-            ),
-        ),
-        (
             "address from ID and a pubkey! const",
             program(
                 "",
                 "    /// CHECK: test\n    #[account(address = crate::ID)]\n    pub me: UncheckedAccount<'info>,\n    /// CHECK: test\n    #[account(address = ADMIN)]\n    pub admin: UncheckedAccount<'info>,",
                 "pub const ADMIN: Pubkey = pubkey!(\"Vote111111111111111111111111111111111111111\");",
-            ),
-        ),
-        (
-            "types in an inline module",
-            program(
-                ", c: Config",
-                "",
-                "pub mod state {\n    use super::*;\n    #[derive(AnchorSerialize, AnchorDeserialize)]\n    pub struct Config { pub x: u8 }\n}\npub use state::*;",
             ),
         ),
     ];
@@ -1399,25 +1477,6 @@ fn common_program_forms_still_get_an_idl() {
             panic!("{name} should give an IDL: {e:#}");
         }
     }
-}
-
-/// `ID` in a module that imports the crate root reads `declare_id!`.
-#[test]
-fn id_in_a_module_is_the_program_id() {
-    let idl = emit_json(&ping_in_module("")).unwrap();
-    assert_eq!(
-        idl["instructions"][0]["accounts"][1]["address"],
-        "Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS"
-    );
-}
-
-/// A const imported through modules of the crate is the crate's const.
-#[test]
-fn a_const_imported_through_modules_is_read() {
-    let idl = emit_json(&seed_import("use crate::a::SEED;")).unwrap();
-    let seed = &idl["instructions"][0]["accounts"][1]["pda"]["seeds"][0];
-    assert_eq!(seed["kind"], "const");
-    assert_eq!(seed["value"], json!(b"fake".to_vec()));
 }
 
 #[test]
@@ -1665,23 +1724,70 @@ fn each_part_that_repeats_stops_at_the_size_bound() {
     }
 }
 
-/// A request near the size caps: a struct whose name is `name_len` bytes, an alias `A`
-/// of it, and two structs with a field of type `A` for each 8 bytes of two files.
+/// 4096 PDAs whose seed is a const of 50 KB. anchor-syn runs `SEED.to_vec()`, so the
+/// emitter leaves each PDA out and does not read the const. `SEED.as_ref()` gives the
+/// bytes of the const, so the count stops it.
+#[test]
+fn a_large_const_in_many_seeds_answers_in_time() {
+    const FIELDS: usize = 64;
+    const LEN: usize = 25_000;
+    let source = |call: &str| {
+        let fields: String = (0..FIELDS)
+            .map(|i| {
+                format!("#[account(seeds=[SEED.{call}()],bump)]pub a{i}:SystemAccount<'info>,\n")
+            })
+            .collect();
+        let instructions: String = (0..MAX_ACCOUNT_ITEMS / FIELDS)
+            .map(|i| format!("pub fn i{i}(_c:Context<Big>)->Result<()>{{Ok(())}}\n"))
+            .collect();
+        let bytes = "1,".repeat(LEN);
+        format!(
+            "use anchor_lang::prelude::*;\ndeclare_id!(\"11111111111111111111111111111111\");\n\
+             #[program]\npub mod p {{\nuse super::*;\n{instructions}}}\n\
+             #[derive(Accounts)]\npub struct Big<'info> {{\n{fields}}}\n\
+             pub const SEED: [u8; {LEN}] = [{bytes}];\n"
+        )
+    };
+    for call in ["to_vec", "as_ref"] {
+        let source = source(call);
+        assert!(source.len() < crate::build::MAX_FILE_SIZE, "{call}");
+        let started = Instant::now();
+        let result = emit_json(&source);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{call} took {:?}",
+            started.elapsed()
+        );
+        match (call, result) {
+            ("to_vec", Ok(idl)) => {
+                let accounts = &idl["instructions"][0]["accounts"];
+                assert_eq!(accounts.as_array().unwrap().len(), FIELDS);
+                assert!(accounts[0].get("pda").is_none(), "{accounts}");
+            }
+            ("as_ref", Err(e)) => assert!(
+                format!("{e:#}").contains("the IDL grows past 1048576 bytes"),
+                "{e:#}"
+            ),
+            (call, result) => panic!("{call}: {:?}", result.map(|_| "an IDL")),
+        }
+    }
+}
+
+/// A struct with a name of `name_len` bytes, an alias `A` for it, and structs `S2` and
+/// `S3` with a field of type `A` for each 8 bytes of a file. Each of the four is in a
+/// module file that the crate root reads with `pub use m*::*`.
 fn long_name_alias_request(name_len: usize) -> Files {
     let long = format!("L{}", "x".repeat(name_len - 1));
+    let derive = "#[derive(AnchorSerialize, AnchorDeserialize)]\n";
     let lib = program(
         ", a: S2, b: S3",
         "",
         "mod m0;\nmod m1;\nmod m2;\nmod m3;\npub use m0::*;\npub use m1::*;\npub use m2::*;\npub use m3::*;",
     );
-    let m0 = format!(
-        "use super::*;\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct {long} {{}}\n"
-    );
+    let m0 = format!("use super::*;\n{derive}pub struct {long} {{}}\n");
     let m1 = format!("use super::*;\npub type A = {long};\n");
     let fields = |name: &str| {
-        let mut file = format!(
-            "use super::*;\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct {name} {{\n"
-        );
+        let mut file = format!("use super::*;\n{derive}pub struct {name} {{\n");
         let mut i = 0;
         while file.len() + 40 < crate::build::MAX_FILE_SIZE {
             file.push_str(&format!("a{i}:A,"));
@@ -1702,13 +1808,14 @@ fn long_name_alias_request(name_len: usize) -> Files {
 #[tokio::test]
 async fn a_long_name_through_an_alias_gets_null_fast() {
     // 90,000 bytes: the name the review used. MAX_IDENT_BYTES: the longest name the
-    // token check lets through, which the count stops.
+    // token check lets through. The `pub use` globs stop it. In one file, the count
+    // stops it: see `each_part_that_repeats_stops_at_the_size_bound`.
     for (name_len, reason) in [
         (
             90_000,
             "an identifier of 90000 bytes is over the limit of 128",
         ),
-        (MAX_IDENT_BYTES, "the IDL grows past 1048576 bytes"),
+        (MAX_IDENT_BYTES, "glob import `m0::*` is not supported"),
     ] {
         let files = long_name_alias_request(name_len);
         let total: usize = files.iter().map(|[_, content]| content.len()).sum();
@@ -1764,21 +1871,22 @@ fn a_composite_tree_stops_early() {
     }
 }
 
-/// The crate root and 4 module files, each near the file size cap, filled with one
-/// long chain of `shape(i)` items. `last` ends the chain. Gives the files and the
-/// length of the chain.
-fn chain_over_five_files(
+/// The crate root and `module_files` module files, each near the file size cap, filled
+/// with one long chain of `shape(i)` items. The root reads each module file with
+/// `pub use m*::*`. `last` ends the chain. Gives the files and the length of the chain.
+fn chain_in_files(
     root: &str,
+    module_files: usize,
     shape: fn(usize) -> String,
     last: fn(usize) -> String,
 ) -> (Files, usize) {
     let mut lib = root.to_owned();
-    for m in 0..4 {
+    for m in 0..module_files {
         lib.push_str(&format!("mod m{m};\npub use m{m}::*;\n"));
     }
     let mut i = 0;
     let mut modules = vec![];
-    for m in 0..4 {
+    for m in 0..module_files {
         let mut file = String::from("use super::*;\n");
         while file.len() + 100 < crate::build::MAX_FILE_SIZE {
             file.push_str(&shape(i));
@@ -1796,11 +1904,34 @@ fn chain_over_five_files(
     (files, i)
 }
 
+/// Checks that a chain in one file stops at `bound`, and a chain over five files at
+/// the first `pub use` glob.
+async fn assert_chain_gets_null(
+    root: &str,
+    shape: fn(usize) -> String,
+    last: fn(usize) -> String,
+    bound: &str,
+) {
+    for (module_files, reason) in [(0, bound), (4, "glob import `m0::*` is not supported")] {
+        let (files, length) = chain_in_files(root, module_files, shape, last);
+        assert!(length > 1000 * files.len(), "{module_files}: {length}");
+        let started = Instant::now();
+        let e = emit_files(&files).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{module_files}: {:?}",
+            started.elapsed()
+        );
+        assert!(format!("{e:#}").contains(reason), "{module_files}: {e:#}");
+        let (_semaphore, slot) = slot();
+        assert!(for_build(true, &files, slot).await.is_none());
+    }
+}
+
 #[tokio::test]
-async fn a_composite_chain_over_five_files_gets_null() {
-    let root = program("", "    pub n: C0<'info>,", "");
-    let (files, levels) = chain_over_five_files(
-        &root,
+async fn a_long_composite_chain_gets_null() {
+    assert_chain_gets_null(
+        &program("", "    pub n: C0<'info>,", ""),
         |i| {
             format!(
                 "#[derive(Accounts)]pub struct C{i}<'info>{{pub n:C{}<'info>}}\n",
@@ -1808,33 +1939,20 @@ async fn a_composite_chain_over_five_files_gets_null() {
             )
         },
         |i| format!("#[derive(Accounts)]pub struct C{i}<'info>{{pub s:Signer<'info>}}\n"),
-    );
-    assert!(levels > 7000, "{levels}");
-    let e = emit_files(&files).unwrap_err();
-    assert!(
-        format!("{e:#}").contains("composite accounts nest more than"),
-        "{e:#}"
-    );
-    let (_semaphore, slot) = slot();
-    assert!(for_build(true, &files, slot).await.is_none());
+        "composite accounts nest more than",
+    )
+    .await;
 }
 
 #[tokio::test]
-async fn an_alias_chain_over_five_files_gets_null() {
-    let root = program(", a: A0", "", "");
-    let (files, steps) = chain_over_five_files(
-        &root,
+async fn a_long_alias_chain_gets_null() {
+    assert_chain_gets_null(
+        &program(", a: A0", "", ""),
         |i| format!("pub type A{i}=Option<A{}>;\n", i + 1),
         |i| format!("pub type A{i}=u8;\n"),
-    );
-    assert!(steps > 8000, "{steps}");
-    let e = emit_files(&files).unwrap_err();
-    assert!(
-        format!("{e:#}").contains("a type has more than 32 steps"),
-        "{e:#}"
-    );
-    let (_semaphore, slot) = slot();
-    assert!(for_build(true, &files, slot).await.is_none());
+        "a type has more than 32 steps",
+    )
+    .await;
 }
 
 // --- Panics and the time limit ---

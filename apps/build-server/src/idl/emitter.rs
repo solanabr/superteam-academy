@@ -176,7 +176,7 @@ pub type ModuleFile<'a> = dyn FnMut(&str) -> Result<syn::File> + 'a;
 pub fn emit(root: &syn::File, module_file: &mut ModuleFile) -> Result<Emitted> {
     let mut src = Source::default();
     collect(&root.items, true, &mut src, module_file)?;
-    check_imports(&mut src)?;
+    check_names(&src)?;
     Emitter::new(&src)?.run()
 }
 
@@ -194,82 +194,36 @@ struct Source {
     error_enum: Option<(syn::ItemEnum, Option<anchor_syn::ErrorArgs>)>,
     /// Names of structs, enums, unions, type aliases, consts, statics and traits.
     item_names: BTreeSet<String>,
-    /// Every name an item or a `use` makes in the crate, other than an import from
-    /// `anchor_lang::prelude`. A well-known name (`System`, `Clock`, `ID`) in this set
-    /// may not be Anchor's.
-    own_names: BTreeSet<String>,
     /// Names of functions, which share the value namespace with consts.
     fn_names: BTreeSet<String>,
     module_names: BTreeSet<String>,
     /// The names of the `mod name;` declarations read so far.
     module_files: BTreeSet<String>,
-    /// Each `use` that imports one name, and each glob `use`. `check_imports` reads
-    /// them when all names of the crate are known.
+    /// Each name that a `use` imports from another crate, with its path. `check_names`
+    /// reads them when all names of the crate are known.
     imports: Vec<UsePath>,
-    globs: Vec<UsePath>,
-}
-
-/// Where the path of a `use` goes.
-enum UseRoot {
-    /// Through modules of this crate only.
-    CrateModules,
-    /// Into this crate, through an item that is not a module.
-    CrateItem,
-    /// Into another crate.
-    OtherCrate,
 }
 
 /// The path of a `use`, without the imported name.
 struct UsePath {
-    /// The path starts with `::`, so it names another crate.
-    leading_colon: bool,
     segments: Vec<String>,
     /// The name the `use` makes. Empty for a glob.
     name: String,
 }
 
 impl UsePath {
-    fn is_prelude(&self) -> bool {
-        self.segments == ["anchor_lang", "prelude"]
+    /// The path as written, for an error message.
+    fn text(&self) -> String {
+        self.segments.join("::")
     }
 }
 
 impl Source {
     /// True when `name` can only mean the item Anchor's prelude or `declare_id!` gives:
-    /// no item or `use` of the crate makes it. `check_imports` has refused every glob
-    /// import that could make it.
+    /// no item or function of the crate has the name. The import allowlist keeps it
+    /// from other crates.
     fn is_anchor_name(&self, name: &str) -> bool {
-        !self.own_names.contains(name)
-    }
-
-    /// `name` can only mean a module of this crate: a module has the name, no item has
-    /// it, and no other crate has it.
-    fn is_module(&self, name: &str) -> bool {
-        self.module_names.contains(name)
-            && !self.item_names.contains(name)
-            && !EXTERN_CRATES.contains(&name)
-    }
-
-    /// Where the path of a `use` goes.
-    fn use_root(&self, path: &UsePath) -> UseRoot {
-        let first = path.segments.first().unwrap_or(&path.name);
-        let in_crate = !path.leading_colon
-            && (matches!(first.as_str(), "crate" | "self" | "super") || self.is_module(first));
-        if !in_crate {
-            return UseRoot::OtherCrate;
-        }
-        // An enum (`crate::Kind::SEED`) or a type in the path imports a variant or an
-        // associated item, which the crate-wide tables do not hold.
-        let through_modules = path
-            .segments
-            .iter()
-            .skip(1)
-            .all(|seg| seg == "super" || self.is_module(seg));
-        if through_modules {
-            UseRoot::CrateModules
-        } else {
-            UseRoot::CrateItem
-        }
+        !self.item_names.contains(name) && !self.fn_names.contains(name)
     }
 
     /// Checks a name that the IDL resolves through the crate-wide tables. A module that
@@ -283,37 +237,26 @@ impl Source {
     }
 }
 
-/// Refuses the imports that can change what a name means for the emitter. Runs when
-/// all names of the crate are known.
-fn check_imports(src: &mut Source) -> Result<()> {
-    let mut imported = vec![];
-    for import in src.globs.iter().chain(&src.imports) {
-        if import.is_prelude() {
-            continue;
-        }
-        let path = import.segments.join("::");
+/// The checks that need every name of the crate. With the import allowlist in
+/// `collect_use`, a bare name in any module means an item of the crate or a name from
+/// the prelude or another crate that no item of the crate has.
+fn check_names(src: &Source) -> Result<()> {
+    if let Some(name) = src.module_names.intersection(&src.item_names).next() {
+        bail!("a module and an item are both named `{name}`");
+    }
+    for import in &src.imports {
         let name = import.name.as_str();
-        let is_glob = name.is_empty();
-        match src.use_root(import) {
-            UseRoot::CrateModules => {}
-            UseRoot::CrateItem => {
-                bail!("import path `{path}` goes through an item that is not a module")
-            }
-            UseRoot::OtherCrate if is_glob => bail!("glob import `{path}::*` is not supported"),
-            UseRoot::OtherCrate => {
-                let read_by_emitter = ANCHOR_NAMES.contains(&name)
-                    || src.item_names.contains(name)
-                    || src.module_names.contains(name);
-                if read_by_emitter {
-                    bail!("import of `{name}` from `{path}` is not supported");
-                }
-            }
-        }
-        if !is_glob {
-            imported.push(import.name.clone());
+        let taken = ANCHOR_NAMES.contains(&name)
+            || PRELUDE_NAMES.contains(&name)
+            || src.item_names.contains(name)
+            || src.module_names.contains(name);
+        if taken {
+            bail!(
+                "import of `{name}` from `{}` is not supported",
+                import.text()
+            );
         }
     }
-    src.own_names.extend(imported);
     Ok(())
 }
 
@@ -357,10 +300,14 @@ fn add_name(src: &mut Source, ident: &syn::Ident) -> Result<()> {
     if name == "_" {
         return Ok(());
     }
+    // A crate type with the name of a built-in type hides that type, which the emitter
+    // reads without a lookup.
+    if primitive(&name).is_some() || matches!(name.as_str(), "Option" | "Vec" | "Box") {
+        bail!("`{name}` is the name of a built-in type");
+    }
     if !src.item_names.insert(name.clone()) {
         bail!("two items are named `{name}`");
     }
-    src.own_names.insert(name);
     Ok(())
 }
 
@@ -389,7 +336,14 @@ fn collect(
                 );
             }
             syn::Item::Mod(m) => {
-                src.module_names.insert(m.ident.to_string());
+                let name = m.ident.to_string();
+                // In a module that imports the prelude, a bare `clock` means the
+                // prelude's module `clock` unless that module has its own `clock`. The
+                // crate-wide tables cannot tell the two apart.
+                if PRELUDE_NAMES.contains(&name.as_str()) || ANCHOR_NAMES.contains(&name.as_str()) {
+                    bail!("module `{name}` has the name of a prelude or `declare_id!` item");
+                }
+                src.module_names.insert(name);
                 let Some((_, content)) = &m.content else {
                     let file = read_module_file(m, is_root, src, module_file)?;
                     collect(&file.items, false, src, module_file)?;
@@ -443,12 +397,10 @@ fn collect(
             syn::Item::Static(s) => add_name(src, &s.ident)?,
             syn::Item::Trait(t) => add_name(src, &t.ident)?,
             syn::Item::Fn(f) => {
-                src.own_names.insert(f.sig.ident.to_string());
                 src.fn_names.insert(f.sig.ident.to_string());
             }
             syn::Item::Use(u) => {
                 let mut path = UsePath {
-                    leading_colon: u.leading_colon.is_some(),
                     segments: vec![],
                     name: String::new(),
                 };
@@ -492,12 +444,25 @@ fn read_module_file(
     module_file(&name)
 }
 
-/// Records each name and glob a `use` imports. `path` is the path down to `tree`.
+/// Applies the import allowlist to a `use` and records each name it imports from
+/// another crate. `path` is the path down to `tree`. The allowed forms:
+/// - `use anchor_lang::prelude::*;`
+/// - `use super::*;` and `use crate::*;`
+/// - an import of names, with no rename, from a crate in `EXTERN_CRATES`, such as
+///   `use anchor_lang::system_program::{transfer, Transfer};`. `check_names` refuses a
+///   name that the prelude, Anchor or the crate also has.
+///
+/// Every other `use` gives no IDL.
 fn collect_use(tree: &syn::UseTree, path: &mut UsePath, src: &mut Source) -> Result<()> {
-    let record = |path: &UsePath, name: String| UsePath {
-        leading_colon: path.leading_colon,
-        segments: path.segments.clone(),
-        name,
+    let from_other_crate = |path: &UsePath, name: &str| -> Result<UsePath> {
+        let root = path.segments.first().map_or(name, String::as_str);
+        if !EXTERN_CRATES.contains(&root) {
+            bail!("import of `{name}` from `{}` is not supported", path.text());
+        }
+        Ok(UsePath {
+            segments: path.segments.clone(),
+            name: name.to_owned(),
+        })
     };
     match tree {
         syn::UseTree::Path(p) => {
@@ -505,22 +470,35 @@ fn collect_use(tree: &syn::UseTree, path: &mut UsePath, src: &mut Source) -> Res
             collect_use(&p.tree, path, src)?;
             path.segments.pop();
         }
-        // `use a::b::{self}` imports module `b`.
+        // `use a::b::{self}` imports module `b` from `a`.
         syn::UseTree::Name(n) if n.ident == "self" => {
-            let name = path
+            let mut parent = UsePath {
+                segments: path.segments.clone(),
+                name: String::new(),
+            };
+            let name = parent
                 .segments
-                .last()
-                .cloned()
+                .pop()
                 .ok_or_else(|| anyhow!("`use self` is not supported"))?;
-            let mut import = record(path, name);
-            import.segments.pop();
+            let import = from_other_crate(&parent, &name)?;
             src.imports.push(import);
         }
-        syn::UseTree::Name(n) => src.imports.push(record(path, n.ident.to_string())),
+        syn::UseTree::Name(n) => {
+            let import = from_other_crate(path, &n.ident.to_string())?;
+            src.imports.push(import);
+        }
         syn::UseTree::Rename(r) => {
             bail!("`use {} as {}` is not supported", r.ident, r.rename)
         }
-        syn::UseTree::Glob(_) => src.globs.push(record(path, String::new())),
+        syn::UseTree::Glob(_) => {
+            let allowed = matches!(
+                path.segments.iter().map(String::as_str).collect::<Vec<_>>()[..],
+                ["anchor_lang", "prelude"] | ["super"] | ["crate"]
+            );
+            if !allowed {
+                bail!("glob import `{}::*` is not supported", path.text());
+            }
+        }
         syn::UseTree::Group(g) => {
             for tree in &g.items {
                 collect_use(tree, path, src)?;
@@ -739,11 +717,22 @@ struct Emitter<'a> {
     omitted_pdas: Vec<String>,
     /// Account items written so far, for `MAX_ACCOUNT_ITEMS`.
     account_items: usize,
-    /// JSON bytes written so far, for `MAX_IDL_BYTES`. The count holds the parts that
-    /// the IDL can repeat or expand: account items (an accounts struct repeats at each
-    /// use) and type nodes (a type alias expands at each use), each counted at its full
-    /// JSON size before it is built. It also holds docs and error messages. The rest of
-    /// the IDL (names, discriminators, keys) appears once per source item.
+    /// JSON bytes written so far, for `MAX_IDL_BYTES`. `count_bytes` refuses the IDL as
+    /// soon as the count passes the bound.
+    ///
+    /// The parts that can grow faster than the source are counted at their full JSON
+    /// size before they are built:
+    /// - a type node at each use, also through an alias (`idl_type_at`): a `defined`
+    ///   node holds the whole name, at most `MAX_IDENT_BYTES`;
+    /// - an account item at each use of its accounts struct (`accounts`): its docs, each
+    ///   PDA seed (a const seed can be long) and each relation name before they are
+    ///   built, the rest of the item right after;
+    /// - a composite item before its inner items.
+    ///
+    /// Docs and error messages appear once each, but a character can take 6 bytes of
+    /// JSON, so they are counted too. The other parts (names, discriminators, keys,
+    /// flags) appear once per source item, at most a few times its source size, so the
+    /// request caps bound them. The final check in `run` measures the whole JSON.
     written_bytes: usize,
     scopes: HashMap<String, Rc<Scope>>,
 }
@@ -791,9 +780,7 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    /// `value`, after its JSON size is counted against `MAX_IDL_BYTES`. For docs and
-    /// error messages, which appear once each: a character can take up to 6 bytes of
-    /// JSON (`\u0001`).
+    /// `value`, after its JSON size is counted against `MAX_IDL_BYTES`.
     fn counted<V: serde::Serialize>(&mut self, value: V) -> Result<V> {
         self.count_bytes(serde_json::to_string(&value)?.len())?;
         Ok(value)
@@ -1529,10 +1516,14 @@ impl<'a> Emitter<'a> {
                     })));
                 }
                 // anchor-syn runs the expression. Read it only when it gives the bytes
-                // of a const of the crate.
+                // of a const of the crate. Check the calls first, so no bytes are read
+                // for a seed that is left out.
+                if !only_byte_views {
+                    return needs_evaluation();
+                }
                 match self.const_bytes(&name)? {
-                    Some(bytes) if only_byte_views => Ok(const_seed(bytes)),
-                    _ => needs_evaluation(),
+                    Some(bytes) => Ok(const_seed(bytes)),
+                    None => needs_evaluation(),
                 }
             }
             // anchor-syn takes the literal's text between the quotes. That text equals
