@@ -209,6 +209,16 @@ struct Source {
     globs: Vec<UsePath>,
 }
 
+/// Where the path of a `use` goes.
+enum UseRoot {
+    /// Through modules of this crate only.
+    CrateModules,
+    /// Into this crate, through an item that is not a module.
+    CrateItem,
+    /// Into another crate.
+    OtherCrate,
+}
+
 /// The path of a `use`, without the imported name.
 struct UsePath {
     /// The path starts with `::`, so it names another crate.
@@ -232,12 +242,34 @@ impl Source {
         !self.own_names.contains(name)
     }
 
-    /// The path names an item of this crate.
-    fn is_crate_path(&self, path: &UsePath) -> bool {
+    /// `name` can only mean a module of this crate: a module has the name, no item has
+    /// it, and no other crate has it.
+    fn is_module(&self, name: &str) -> bool {
+        self.module_names.contains(name)
+            && !self.item_names.contains(name)
+            && !EXTERN_CRATES.contains(&name)
+    }
+
+    /// Where the path of a `use` goes.
+    fn use_root(&self, path: &UsePath) -> UseRoot {
         let first = path.segments.first().unwrap_or(&path.name);
-        !path.leading_colon
-            && (matches!(first.as_str(), "crate" | "self" | "super")
-                || (self.module_names.contains(first) && !EXTERN_CRATES.contains(&first.as_str())))
+        let in_crate = !path.leading_colon
+            && (matches!(first.as_str(), "crate" | "self" | "super") || self.is_module(first));
+        if !in_crate {
+            return UseRoot::OtherCrate;
+        }
+        // An enum (`crate::Kind::SEED`) or a type in the path imports a variant or an
+        // associated item, which the crate-wide tables do not hold.
+        let through_modules = path
+            .segments
+            .iter()
+            .skip(1)
+            .all(|seg| seg == "super" || self.is_module(seg));
+        if through_modules {
+            UseRoot::CrateModules
+        } else {
+            UseRoot::CrateItem
+        }
     }
 
     /// Checks a name that the IDL resolves through the crate-wide tables. A module that
@@ -254,30 +286,32 @@ impl Source {
 /// Refuses the imports that can change what a name means for the emitter. Runs when
 /// all names of the crate are known.
 fn check_imports(src: &mut Source) -> Result<()> {
-    for glob in &src.globs {
-        if !src.is_crate_path(glob) && !glob.is_prelude() {
-            bail!(
-                "glob import `{}::*` is not supported",
-                glob.segments.join("::")
-            );
-        }
-    }
     let mut imported = vec![];
-    for import in &src.imports {
+    for import in src.globs.iter().chain(&src.imports) {
         if import.is_prelude() {
             continue;
         }
+        let path = import.segments.join("::");
         let name = import.name.as_str();
-        let read_by_emitter = ANCHOR_NAMES.contains(&name)
-            || src.item_names.contains(name)
-            || src.module_names.contains(name);
-        if !src.is_crate_path(import) && read_by_emitter {
-            bail!(
-                "import of `{name}` from `{}` is not supported",
-                import.segments.join("::")
-            );
+        let is_glob = name.is_empty();
+        match src.use_root(import) {
+            UseRoot::CrateModules => {}
+            UseRoot::CrateItem => {
+                bail!("import path `{path}` goes through an item that is not a module")
+            }
+            UseRoot::OtherCrate if is_glob => bail!("glob import `{path}::*` is not supported"),
+            UseRoot::OtherCrate => {
+                let read_by_emitter = ANCHOR_NAMES.contains(&name)
+                    || src.item_names.contains(name)
+                    || src.module_names.contains(name);
+                if read_by_emitter {
+                    bail!("import of `{name}` from `{path}` is not supported");
+                }
+            }
         }
-        imported.push(import.name.clone());
+        if !is_glob {
+            imported.push(import.name.clone());
+        }
     }
     src.own_names.extend(imported);
     Ok(())
@@ -622,6 +656,35 @@ fn docs(attrs: &[syn::Attribute]) -> Vec<String> {
     anchor_syn::parser::docs::parse(attrs).unwrap_or_default()
 }
 
+/// The JSON of an IDL type node without its inner type or name.
+const OPTION_JSON: &str = r#"{"option":}"#;
+const VEC_JSON: &str = r#"{"vec":}"#;
+const ARRAY_JSON: &str = r#"{"array":[,]}"#;
+const DEFINED_JSON: &str = r#"{"defined":{"name":""}}"#;
+
+/// The IDL type of a built-in type name: `u8`, `String`, `Pubkey`, ..
+fn primitive(name: &str) -> Option<spec::IdlType> {
+    use spec::IdlType as T;
+    Some(match name {
+        "bool" => T::Bool,
+        "u8" => T::U8,
+        "i8" => T::I8,
+        "u16" => T::U16,
+        "i16" => T::I16,
+        "u32" => T::U32,
+        "i32" => T::I32,
+        "f32" => T::F32,
+        "u64" => T::U64,
+        "i64" => T::I64,
+        "f64" => T::F64,
+        "u128" => T::U128,
+        "i128" => T::I128,
+        "String" | "str" => T::String,
+        "Pubkey" => T::Pubkey,
+        _ => return None,
+    })
+}
+
 /// The one segment of a plain type path (`Counter`, not `state::Counter`).
 fn single_segment(path: &syn::TypePath) -> Option<&syn::PathSegment> {
     match path.qself {
@@ -676,10 +739,11 @@ struct Emitter<'a> {
     omitted_pdas: Vec<String>,
     /// Account items written so far, for `MAX_ACCOUNT_ITEMS`.
     account_items: usize,
-    /// JSON bytes of the account items and type nodes written so far, for
-    /// `MAX_IDL_BYTES`. These are the parts the IDL can repeat or expand: an accounts
-    /// struct at each use, a type alias at each use. Each count is at most the bytes the
-    /// part takes in the IDL JSON, so the count passes the bound only when the IDL does.
+    /// JSON bytes written so far, for `MAX_IDL_BYTES`. The count holds the parts that
+    /// the IDL can repeat or expand: account items (an accounts struct repeats at each
+    /// use) and type nodes (a type alias expands at each use), each counted at its full
+    /// JSON size before it is built. It also holds docs and error messages. The rest of
+    /// the IDL (names, discriminators, keys) appears once per source item.
     written_bytes: usize,
     scopes: HashMap<String, Rc<Scope>>,
 }
@@ -727,11 +791,19 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
+    /// `value`, after its JSON size is counted against `MAX_IDL_BYTES`. For docs and
+    /// error messages, which appear once each: a character can take up to 6 bytes of
+    /// JSON (`\u0001`).
+    fn counted<V: serde::Serialize>(&mut self, value: V) -> Result<V> {
+        self.count_bytes(serde_json::to_string(&value)?.len())?;
+        Ok(value)
+    }
+
     /// Counts `bytes` more JSON bytes against `MAX_IDL_BYTES`.
     fn count_bytes(&mut self, bytes: usize) -> Result<()> {
         self.written_bytes += bytes;
         if self.written_bytes > MAX_IDL_BYTES {
-            bail!("the IDL is larger than {MAX_IDL_BYTES} bytes");
+            bail!("the IDL grows past {MAX_IDL_BYTES} bytes");
         }
         Ok(())
     }
@@ -760,7 +832,7 @@ impl<'a> Emitter<'a> {
                 .map(|arg| {
                     Ok(spec::IdlField {
                         name: arg.name.to_string(),
-                        docs: docs(&arg.raw_arg.attrs),
+                        docs: self.counted(docs(&arg.raw_arg.attrs))?,
                         ty: self.idl_type(&arg.raw_arg.ty)?,
                     })
                 })
@@ -773,7 +845,7 @@ impl<'a> Emitter<'a> {
             };
             instructions.push(spec::IdlInstruction {
                 name,
-                docs: ix.docs.clone().unwrap_or_default(),
+                docs: self.counted(ix.docs.clone().unwrap_or_default())?,
                 discriminator: disc,
                 accounts: self.accounts(accounts_struct, 0)?,
                 args,
@@ -820,7 +892,7 @@ impl<'a> Emitter<'a> {
                         .checked_add(code.id)
                         .ok_or_else(|| anyhow!("error code out of range"))?,
                     name: code.ident.to_string(),
-                    msg: code.msg,
+                    msg: self.counted(code.msg)?,
                 });
             }
         }
@@ -856,7 +928,7 @@ impl<'a> Emitter<'a> {
                 contact: None,
                 deployments: None,
             },
-            docs: program.docs.clone().unwrap_or_default(),
+            docs: self.counted(program.docs.clone().unwrap_or_default())?,
             instructions,
             accounts,
             events,
@@ -889,37 +961,31 @@ impl<'a> Emitter<'a> {
             bail!("a type has more than {MAX_TYPE_DEPTH} steps");
         }
         let src = self.src;
-        let node = match ty {
+        // Each node is counted at its JSON size, without its inner type, before it is
+        // built. `Box` and an alias write no node.
+        Ok(match ty {
             syn::Type::Path(path) => {
                 let Some(seg) = single_segment(path) else {
                     bail!("a type path with more than one segment is not supported");
                 };
                 let name = seg.ident.to_string();
+                if let Some(leaf) = primitive(&name) {
+                    self.count_bytes(serde_json::to_string(&leaf)?.len())?;
+                    return Ok(leaf);
+                }
                 match name.as_str() {
-                    "bool" => T::Bool,
-                    "u8" => T::U8,
-                    "i8" => T::I8,
-                    "u16" => T::U16,
-                    "i16" => T::I16,
-                    "u32" => T::U32,
-                    "i32" => T::I32,
-                    "f32" => T::F32,
-                    "u64" => T::U64,
-                    "i64" => T::I64,
-                    "f64" => T::F64,
-                    "u128" => T::U128,
-                    "i128" => T::I128,
-                    "String" | "str" => T::String,
-                    "Pubkey" => T::Pubkey,
                     "Option" => {
+                        self.count_bytes(OPTION_JSON.len())?;
                         T::Option(Box::new(self.idl_type_at(first_type_arg(seg)?, steps + 1)?))
                     }
                     "Vec" => {
                         let arg = first_type_arg(seg)?;
                         // anchor-syn checks the written type, not what an alias means.
                         if the_only_segment_is(arg, "u8") {
+                            self.count_bytes(serde_json::to_string(&T::Bytes)?.len())?;
                             T::Bytes
                         } else {
+                            self.count_bytes(VEC_JSON.len())?;
                             T::Vec(Box::new(self.idl_type_at(arg, steps + 1)?))
                         }
                     }
@@ -937,6 +1003,8 @@ impl<'a> Emitter<'a> {
                         if !seg.arguments.is_none() {
                             bail!("generic arguments on `{name}` are not supported");
                         }
+                        // An identifier needs no JSON escape.
+                        self.count_bytes(DEFINED_JSON.len() + name.len())?;
                         self.used_types.insert(name.clone());
                         T::Defined {
                             name,
@@ -954,17 +1022,14 @@ impl<'a> Emitter<'a> {
                     }) => i.base10_parse::<usize>()?,
                     _ => bail!("an array length that is not a literal is not supported"),
                 };
+                self.count_bytes(ARRAY_JSON.len() + len.to_string().len())?;
                 T::Array(
                     Box::new(self.idl_type_at(&arr.elem, steps + 1)?),
                     spec::IdlArrayLen::Value(len),
                 )
             }
             _ => bail!("a type kind is not supported"),
-        };
-        // `Box` and an alias write no node. Each other node takes at least 4 bytes of
-        // JSON (`"u8"`).
-        self.count_bytes(4)?;
-        Ok(node)
+        })
     }
 
     fn fields(&mut self, fields: &syn::Fields) -> Result<Option<spec::IdlDefinedFields>> {
@@ -981,7 +1046,7 @@ impl<'a> Emitter<'a> {
                                 .as_ref()
                                 .ok_or_else(|| anyhow!("a named field has no name"))?
                                 .to_string(),
-                            docs: docs(&f.attrs),
+                            docs: self.counted(docs(&f.attrs))?,
                             ty: self.idl_type(&f.ty)?,
                         })
                     })
@@ -1048,7 +1113,7 @@ impl<'a> Emitter<'a> {
         }
         Ok(spec::IdlTypeDef {
             name: name.into(),
-            docs: docs(attrs),
+            docs: self.counted(docs(attrs))?,
             serialization: spec::IdlSerialization::Borsh,
             repr: None,
             generics: vec![],
@@ -1076,8 +1141,13 @@ impl<'a> Emitter<'a> {
             self.count_account_item()?;
             items.push(match field {
                 AccountField::Field(f) => {
+                    // `account` counts the docs, seeds and relations before it builds
+                    // them. The rest of the item (name, flags, address) is small.
+                    let before = self.written_bytes;
                     let account = self.account(f, s, &scope)?;
-                    self.count_bytes(serde_json::to_string(&account)?.len())?;
+                    let counted = self.written_bytes - before;
+                    let item = serde_json::to_string(&account)?.len();
+                    self.count_bytes(item.saturating_sub(counted))?;
                     spec::IdlInstructionAccountItem::Single(account)
                 }
                 AccountField::CompositeField(c) => {
@@ -1096,7 +1166,7 @@ impl<'a> Emitter<'a> {
                         .ok_or_else(|| anyhow!("composite accounts `{inner_name}` not found"))?;
                     let name = c.ident.to_string();
                     // `{"name":"..","accounts":[..]}` without the inner items.
-                    self.count_bytes(name.len() + 25)?;
+                    self.count_bytes(r#"{"name":"","accounts":[]}"#.len() + name.len())?;
                     spec::IdlInstructionAccountItem::Composite(spec::IdlInstructionAccounts {
                         name,
                         accounts: self.accounts(inner, depth + 1)?,
@@ -1148,16 +1218,47 @@ impl<'a> Emitter<'a> {
             }
             _ => {}
         }
+        // A doc of the field repeats at each use of the struct: count it before the copy.
+        let docs = f.docs.as_deref().unwrap_or_default();
+        if !docs.is_empty() {
+            self.count_bytes(serde_json::to_string(docs)?.len())?;
+        }
         Ok(spec::IdlInstructionAccount {
             name: f.ident.to_string(),
-            docs: f.docs.clone().unwrap_or_default(),
+            docs: docs.to_vec(),
             writable: f.constraints.is_mutable(),
             signer: matches!(f.ty, Ty::Signer) || f.constraints.is_signer(),
             optional: f.is_optional,
             address: self.address(f)?,
             pda: self.pda(f, s, scope)?,
-            relations: relations(f, s),
+            relations: self.relations(f, s)?,
         })
+    }
+
+    /// Port of anchor-syn's `idl::accounts::get_relations`: one entry per `has_one` on
+    /// another account that names this one. Counts each name before it adds it.
+    fn relations(&mut self, acc: &Field, s: &AccountsStruct) -> Result<Vec<String>> {
+        let mut out = vec![];
+        for field in &s.fields {
+            let AccountField::Field(f) = field else {
+                continue;
+            };
+            for c in &f.constraints.has_one {
+                if let syn::Expr::Path(p) = &c.join_target {
+                    if p.path
+                        .segments
+                        .first()
+                        .is_some_and(|seg| seg.ident == acc.ident)
+                    {
+                        let name = f.ident.to_string();
+                        // `"name"`
+                        self.count_bytes(name.len() + 2)?;
+                        out.push(name);
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Port of anchor-syn's `idl::accounts::get_address`. Where it calls `id()` or reads
@@ -1302,7 +1403,12 @@ impl<'a> Emitter<'a> {
             SeedsExpr::List(list) => {
                 for expr in list {
                     match self.seed(expr, s, scope)? {
-                        Seed::Read(seed) => seeds.push(seed),
+                        // A seed can be a long const, and it repeats at each use of the
+                        // struct: count it before it joins the PDA.
+                        Seed::Read(seed) => {
+                            self.count_bytes(serde_json::to_string(&seed)?.len())?;
+                            seeds.push(seed);
+                        }
                         Seed::Omit(why) => {
                             omitted = Some(why);
                             break;
@@ -1314,7 +1420,10 @@ impl<'a> Emitter<'a> {
         }
         let program = match (&omitted, &group.program_seed) {
             (None, Some(expr)) => match self.seed(expr, s, scope)? {
-                Seed::Read(seed) => Some(seed),
+                Seed::Read(seed) => {
+                    self.count_bytes(serde_json::to_string(&seed)?.len())?;
+                    Some(seed)
+                }
                 Seed::Omit(why) => {
                     omitted = Some(why);
                     None
@@ -1565,25 +1674,40 @@ fn field_ident(f: &AccountField) -> String {
     }
 }
 
-/// Port of anchor-syn's `idl::accounts::get_relations`: one entry per `has_one` on
-/// another account that names this one.
-fn relations(acc: &Field, s: &AccountsStruct) -> Vec<String> {
-    let mut out = vec![];
-    for field in &s.fields {
-        let AccountField::Field(f) = field else {
-            continue;
-        };
-        for c in &f.constraints.has_one {
-            if let syn::Expr::Path(p) = &c.join_target {
-                if p.path
-                    .segments
-                    .first()
-                    .is_some_and(|seg| seg.ident == acc.ident)
-                {
-                    out.push(f.ident.to_string());
-                }
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sizes the emitter counts for type nodes and composite items are the sizes
+    /// `serde_json` writes.
+    #[test]
+    fn counted_sizes_match_the_json() {
+        use spec::IdlType as T;
+        fn json<V: serde::Serialize>(value: &V) -> usize {
+            serde_json::to_string(value).unwrap().len()
         }
+        let u8_len = json(&T::U8);
+        assert_eq!(
+            json(&T::Option(Box::new(T::U8))),
+            OPTION_JSON.len() + u8_len
+        );
+        assert_eq!(json(&T::Vec(Box::new(T::U8))), VEC_JSON.len() + u8_len);
+        assert_eq!(
+            json(&T::Array(Box::new(T::U8), spec::IdlArrayLen::Value(32))),
+            ARRAY_JSON.len() + "32".len() + u8_len
+        );
+        let defined = T::Defined {
+            name: "Config".into(),
+            generics: vec![],
+        };
+        assert_eq!(json(&defined), DEFINED_JSON.len() + "Config".len());
+        let composite = spec::IdlInstructionAccountItem::Composite(spec::IdlInstructionAccounts {
+            name: "inner".into(),
+            accounts: vec![],
+        });
+        assert_eq!(
+            json(&composite),
+            r#"{"name":"","accounts":[]}"#.len() + "inner".len()
+        );
     }
-    out
 }

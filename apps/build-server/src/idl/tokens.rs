@@ -6,7 +6,7 @@
 //! input deeper than `MAX_NESTING_DEPTH`. proc-macro2 tokenizes and drops token trees
 //! without recursion.
 
-use super::MAX_NESTING_DEPTH;
+use super::{MAX_IDENT_BYTES, MAX_NESTING_DEPTH};
 use anyhow::{anyhow, bail, Result};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 
@@ -37,6 +37,12 @@ pub fn read(source: &str) -> Result<TokenStream> {
     if scan.raw_identifier {
         bail!("raw identifiers (`r#name`) are not supported");
     }
+    if scan.longest_identifier > MAX_IDENT_BYTES {
+        bail!(
+            "an identifier of {} bytes is over the limit of {MAX_IDENT_BYTES}",
+            scan.longest_identifier
+        );
+    }
     Ok(tokens)
 }
 
@@ -47,6 +53,8 @@ pub struct Scan {
     pub cfg_attribute: bool,
     /// A name is a raw identifier, such as `r#type`.
     pub raw_identifier: bool,
+    /// The length in bytes of the longest identifier.
+    pub longest_identifier: usize,
 }
 
 /// One bracket group, or the whole file, while `scan` reads it.
@@ -91,6 +99,7 @@ pub fn scan(tokens: &TokenStream) -> Scan {
         depth: 0,
         cfg_attribute: false,
         raw_identifier: false,
+        longest_identifier: 0,
     };
     let mut stack = vec![Level::new(tokens.clone(), 0)];
     while let Some(level) = stack.last_mut() {
@@ -137,9 +146,11 @@ pub fn scan(tokens: &TokenStream) -> Scan {
                 inner = Some(Level::new(g.stream(), depth));
             }
             TokenTree::Ident(i) => {
-                if i.to_string().starts_with("r#") {
+                let text = i.to_string();
+                if text.starts_with("r#") {
                     out.raw_identifier = true;
                 }
+                out.longest_identifier = out.longest_identifier.max(text.len());
             }
             TokenTree::Literal(_) => {}
         }

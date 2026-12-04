@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::Semaphore;
@@ -135,6 +135,46 @@ pub struct Ping<'info> {{
 {accounts}
 }}
 {items}
+"#
+    )
+}
+
+/// A program with a const `a::SEED` and an enum variant `Kind::SEED` whose bytes differ.
+/// Module `b` has `import`, and its `Ping` has a PDA with the seed `SEED.as_ref()`.
+fn seed_import(import: &str) -> String {
+    format!(
+        r#"use anchor_lang::prelude::*;
+declare_id!("Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS");
+#[program]
+pub mod p {{
+    use super::*;
+    pub fn ping(_ctx: Context<Ping>) -> Result<()> {{
+        Ok(())
+    }}
+}}
+pub mod a {{
+    pub const SEED: &[u8] = b"fake";
+}}
+pub enum Kind {{
+    SEED,
+}}
+impl AsRef<[u8]> for Kind {{
+    fn as_ref(&self) -> &[u8] {{
+        b"real"
+    }}
+}}
+pub use b::*;
+pub mod b {{
+    use anchor_lang::prelude::*;
+    {import}
+    #[derive(Accounts)]
+    pub struct Ping<'info> {{
+        pub signer: Signer<'info>,
+        /// CHECK: test
+        #[account(seeds = [SEED.as_ref()], bump)]
+        pub pda: UncheckedAccount<'info>,
+    }}
+}}
 "#
     )
 }
@@ -1019,6 +1059,35 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
             "`use REAL as SEED` is not supported",
         ),
         (
+            "import of an enum variant",
+            seed_import("use crate::Kind::SEED;"),
+            "import path `crate::Kind` goes through an item that is not a module",
+        ),
+        (
+            "glob import of enum variants",
+            seed_import("use crate::Kind::*;"),
+            "import path `crate::Kind` goes through an item that is not a module",
+        ),
+        (
+            "glob import of enum variants with self",
+            program("", "", "pub enum Kind { A }\nuse self::Kind::*;"),
+            "import path `self::Kind` goes through an item that is not a module",
+        ),
+        (
+            "import through a module that is also an item name",
+            program(
+                "",
+                "",
+                "pub mod m { pub mod Kind { pub const X: u8 = 1; } }\npub struct Kind;\nuse crate::m::Kind::X;",
+            ),
+            "import path `crate::m::Kind` goes through an item that is not a module",
+        ),
+        (
+            "identifier over the length limit",
+            program(&format!(", a: {}", "T".repeat(MAX_IDENT_BYTES + 1)), "", ""),
+            "an identifier of 129 bytes is over the limit of 128",
+        ),
+        (
             "use .. as of a prelude item",
             program("", "", "use anchor_lang::prelude::Signer as S;"),
             "`use Signer as S` is not supported",
@@ -1342,6 +1411,35 @@ fn id_in_a_module_is_the_program_id() {
     );
 }
 
+/// A const imported through modules of the crate is the crate's const.
+#[test]
+fn a_const_imported_through_modules_is_read() {
+    let idl = emit_json(&seed_import("use crate::a::SEED;")).unwrap();
+    let seed = &idl["instructions"][0]["accounts"][1]["pda"]["seeds"][0];
+    assert_eq!(seed["kind"], "const");
+    assert_eq!(seed["value"], json!(b"fake".to_vec()));
+}
+
+#[test]
+fn an_identifier_at_the_length_limit_gets_an_idl() {
+    let name = format!("T{}", "x".repeat(MAX_IDENT_BYTES - 1));
+    let source = program(
+        &format!(", a: {name}"),
+        "",
+        &format!(
+            "#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct {name} {{ pub x: u8 }}"
+        ),
+    );
+    let idl = emit_json(&source).unwrap();
+    assert_eq!(idl["types"][0]["name"], name.as_str());
+    let longer = source.replace(&name, &format!("{name}x"));
+    let e = emit_json(&longer).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("an identifier of 129 bytes is over the limit of 128"),
+        "{e:#}"
+    );
+}
+
 // --- Output bounds ---
 
 /// A program whose `Ping` holds a chain of `composites` nested composite structs:
@@ -1506,7 +1604,126 @@ fn repeated_docs_stop_at_the_size_bound_early() {
     let started = Instant::now();
     let e = emit_json(&source).unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(1));
-    assert!(format!("{e:#}").contains("the IDL is larger than"), "{e:#}");
+    assert!(format!("{e:#}").contains("the IDL grows past"), "{e:#}");
+}
+
+/// Each case is a source of less than 100 KB whose IDL would be more than 1 MiB,
+/// because one part repeats or expands. The count stops each one while it writes.
+#[test]
+fn each_part_that_repeats_stops_at_the_size_bound() {
+    let long_name = format!("T{}", "x".repeat(MAX_IDENT_BYTES - 1));
+    let alias_uses: String = (0..12_000).map(|i| format!("a{i}:A,")).collect();
+    let seed_bytes = "a".repeat(20_000);
+    let one_pda = format!(
+        "    /// CHECK: test\n    #[account(seeds = [{}], bump)]\n    pub pda: UncheckedAccount<'info>,",
+        "SEED, ".repeat(30)
+    );
+    let many_pdas: String = (0..200)
+        .map(|i| {
+            format!("    /// CHECK: test\n    #[account(seeds = [SEED], bump)]\n    pub p{i}: UncheckedAccount<'info>,\n")
+        })
+        .collect();
+    let cases = [
+        (
+            "a long type name at each use of an alias",
+            program(
+                ", s: S",
+                "",
+                &format!(
+                    "#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct {long_name} {{}}\npub type A = {long_name};\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct S {{ {alias_uses} }}"
+                ),
+            ),
+        ),
+        (
+            "one long const seed many times in one PDA",
+            program("", &one_pda, &format!("pub const SEED: &[u8] = b\"{seed_bytes}\";")),
+        ),
+        (
+            "one long const seed in many PDAs",
+            program(
+                "",
+                &many_pdas,
+                &format!("pub const SEED: &[u8] = b\"{}\";", "a".repeat(60_000)),
+            ),
+        ),
+    ];
+    for (name, source) in cases {
+        assert!(source.len() < crate::build::MAX_FILE_SIZE, "{name}");
+        let started = Instant::now();
+        match emit_json(&source) {
+            Ok(idl) => panic!("{name} gives an IDL of {} bytes", idl.to_string().len()),
+            Err(e) => assert!(
+                format!("{e:#}").contains("the IDL grows past 1048576 bytes"),
+                "{name}: {e:#}"
+            ),
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{name} took {:?}",
+            started.elapsed()
+        );
+    }
+}
+
+/// A request near the size caps: a struct whose name is `name_len` bytes, an alias `A`
+/// of it, and two structs with a field of type `A` for each 8 bytes of two files.
+fn long_name_alias_request(name_len: usize) -> Files {
+    let long = format!("L{}", "x".repeat(name_len - 1));
+    let lib = program(
+        ", a: S2, b: S3",
+        "",
+        "mod m0;\nmod m1;\nmod m2;\nmod m3;\npub use m0::*;\npub use m1::*;\npub use m2::*;\npub use m3::*;",
+    );
+    let m0 = format!(
+        "use super::*;\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct {long} {{}}\n"
+    );
+    let m1 = format!("use super::*;\npub type A = {long};\n");
+    let fields = |name: &str| {
+        let mut file = format!(
+            "use super::*;\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct {name} {{\n"
+        );
+        let mut i = 0;
+        while file.len() + 40 < crate::build::MAX_FILE_SIZE {
+            file.push_str(&format!("a{i}:A,"));
+            i += 1;
+        }
+        file.push_str("}\n");
+        file
+    };
+    vec![
+        ["/src/lib.rs".into(), lib],
+        ["/src/m0.rs".into(), m0],
+        ["/src/m1.rs".into(), m1],
+        ["/src/m2.rs".into(), fields("S2")],
+        ["/src/m3.rs".into(), fields("S3")],
+    ]
+}
+
+#[tokio::test]
+async fn a_long_name_through_an_alias_gets_null_fast() {
+    // 90,000 bytes: the name the review used. MAX_IDENT_BYTES: the longest name the
+    // token check lets through, which the count stops.
+    for (name_len, reason) in [
+        (
+            90_000,
+            "an identifier of 90000 bytes is over the limit of 128",
+        ),
+        (MAX_IDENT_BYTES, "the IDL grows past 1048576 bytes"),
+    ] {
+        let files = long_name_alias_request(name_len);
+        let total: usize = files.iter().map(|[_, content]| content.len()).sum();
+        assert!(total < 500 * 1024, "{total}");
+        let started = Instant::now();
+        let e = emit_files(&files).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{name_len}: {:?}",
+            started.elapsed()
+        );
+        assert!(format!("{e:#}").contains(reason), "{name_len}: {e:#}");
+        let (_semaphore, slot) = slot();
+        assert!(for_build(true, &files, slot).await.is_none());
+    }
 }
 
 /// Each level of composite structs uses the next level twice, so the IDL doubles at

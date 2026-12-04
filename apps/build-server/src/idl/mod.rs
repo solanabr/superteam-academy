@@ -25,11 +25,13 @@
 //!   and bytemuck types, also as the type of a field or an argument;
 //! - item macros, which can make items the emitter does not see: `macro_rules!`,
 //!   `declare_program!` and every other macro in item position except `declare_id!`;
-//! - a `#[cfg]` or `#[cfg_attr]` attribute, or a raw identifier (`r#name`), anywhere in
-//!   a file the emitter reads;
+//! - a `#[cfg]` or `#[cfg_attr]` attribute, a raw identifier (`r#name`), or an
+//!   identifier longer than `MAX_IDENT_BYTES`, anywhere in a file the emitter reads;
 //! - an import that can change what a name means: any `use .. as ..`, `extern crate`, a
-//!   glob import from a path other than `crate`, `self`, `super`, a module of the crate
-//!   or `anchor_lang::prelude`, and an import from another crate of a name the emitter
+//!   path into the crate that goes through an item that is not a module
+//!   (`use crate::Kind::*`, which imports enum variants), a glob import from a path
+//!   other than `crate`, `self`, `super`, a module of the crate or
+//!   `anchor_lang::prelude`, and an import from another crate of a name the emitter
 //!   reads (an item or module name of the crate, `ID`, `id`, `System`, a sysvar, an
 //!   account type such as `Program` or `Account`, `Pubkey`, `Vec`, `Option`, ..);
 //! - a crate item that the IDL names and that has the name of an `anchor_lang::prelude`
@@ -80,6 +82,12 @@ use tracing::{debug, info, warn};
 
 /// The deepest nesting the IDL step reads, as `tokens::scan` counts it.
 pub const MAX_NESTING_DEPTH: usize = 256;
+
+/// The longest identifier the IDL step reads, in bytes. A name in the IDL can repeat at
+/// each use of a type alias or an accounts struct, so its length multiplies the IDL
+/// size. Rust sets no limit. The identifiers in the lesson fixtures have at most 17
+/// bytes, and the longest name of `anchor_lang::prelude` has 27.
+pub const MAX_IDENT_BYTES: usize = 128;
 
 // The output bounds. Each source file is small, but the IDL repeats a composite accounts
 // struct at each use, and a type alias can add a level of nesting at each step. The
