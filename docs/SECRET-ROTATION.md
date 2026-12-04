@@ -139,9 +139,10 @@ env value is deployed. Keep that gap to minutes.
 <NEW_PUBKEY>` (dry run, then `--yes`). It sends `update_config` with
      `new_backend_signer` and the old backend's `["minter", old_backend]` PDA,
      which the same call deactivates.
-   - Authority: `onchain-academy/scripts/rotate-config-authority.ts <NEW_PUBKEY>`
-     (dry run, then `--yes`). It's one-step and irreversible, so check the key
-     twice.
+   - Authority: `init-program.ts propose-authority --cluster <c>
+--new-authority <NEW_PUBKEY>`, then `init-program.ts accept-authority
+--cluster <c>` signed by the new key (each a dry run, then `--yes`). The
+     authority changes only at the accept. A new proposal replaces a wrong key.
 6. Redeploy immediately, so the app signs with the new key.
 7. Clear the freeze if you set one, then run the checks above plus one lesson
    completion and one admin course sync.

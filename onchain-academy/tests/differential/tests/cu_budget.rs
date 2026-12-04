@@ -1,6 +1,6 @@
 //! CU budget drift gate (feeds #141 [G-4]).
 //!
-//! Measures per-instruction `compute_units_consumed` for all 18 program
+//! Measures per-instruction `compute_units_consumed` for all 20 program
 //! instructions against the pinocchio `.so`, on the litesvm 0.12 (Agave 3.x)
 //! runtime this suite already uses — deterministic and crash-free on the CI
 //! runner, unlike the litesvm-JS 0.3.3 harness (`tests/cu-measurement.ts`),
@@ -66,7 +66,7 @@ fn cu_budget_within_baseline() {
 
     // Collected in the canonical row order (matches the review-doc table).
     // `update_config` contributes two rows (pause + resume); every other
-    // instruction contributes one — 19 rows across 18 instructions.
+    // instruction contributes one — 21 rows across 20 instructions.
     let mut rows: Vec<(String, u64)> = Vec::new();
     let mut m = |name: &str, cu: u64| rows.push((name.to_string(), cu));
 
@@ -484,10 +484,39 @@ fn cu_budget_within_baseline() {
         ),
     );
 
+    // 20 & 21. propose_authority (creates the PendingAuthority PDA), then
+    // accept_authority (hands the role to the proposed key and closes it).
+    let next_authority = kp(12);
+    h.airdrop(&next_authority.pubkey(), SOL);
+    m(
+        "propose_authority",
+        h.run_cu(
+            "propose_authority",
+            &[ixs::propose_authority(
+                &authority.pubkey(),
+                &next_authority.pubkey(),
+            )],
+            &authority,
+            &[],
+        ),
+    );
+    m(
+        "accept_authority",
+        h.run_cu(
+            "accept_authority",
+            &[ixs::accept_authority(
+                &authority.pubkey(),
+                &next_authority.pubkey(),
+            )],
+            &next_authority,
+            &[],
+        ),
+    );
+
     assert_eq!(
         rows.len(),
-        19,
-        "expected 19 measured rows (18 instructions)"
+        21,
+        "expected 21 measured rows (20 instructions)"
     );
 
     // Regenerate the baseline on demand (CU_BASELINE_REGEN=1) instead of asserting.
@@ -574,7 +603,7 @@ fn render_baseline(rows: &[(String, u64)]) -> String {
         s.push_str(&format!("| {name:<27} | {cu:>5} |\n"));
     }
     s.push_str(&format!(
-        "\n**Measured {} transactions across all 18 instructions.** `update_config` is\n\
+        "\n**Measured {} transactions across all 20 instructions.** `update_config` is\n\
          measured for both pause and resume; every other instruction contributes one row.\n",
         rows.len()
     ));
