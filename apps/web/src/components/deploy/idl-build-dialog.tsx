@@ -95,7 +95,7 @@ export function IdlBuildDialog() {
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto"
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl grid-cols-[minmax(0,1fr)] overflow-y-auto"
         data-testid="idl-build-dialog"
       >
         <DialogHeader>

@@ -92,9 +92,17 @@ describe("buildIdlProjectZip", () => {
     }
   });
 
-  it("gives the same bytes for the same source", () => {
-    expect(buildIdlProjectZip(SOURCE, PROGRAM_ID)).toEqual(
-      buildIdlProjectZip(SOURCE, PROGRAM_ID)
+  it("stamps the files with the time of the download", () => {
+    const now = new Date(2026, 11, 4, 9, 30, 0);
+    const zip = buildIdlProjectZip(SOURCE, PROGRAM_ID, now);
+    // Local file header: the DOS date is at byte 12.
+    const date = new DataView(zip.buffer, zip.byteOffset).getUint16(12, true);
+    expect((date >> 9) + 1980).toBe(2026);
+    expect((date >> 5) & 0x0f).toBe(12);
+    expect(date & 0x1f).toBe(4);
+    expect(zip).toEqual(buildIdlProjectZip(SOURCE, PROGRAM_ID, now));
+    expect(zip).not.toEqual(
+      buildIdlProjectZip(SOURCE, PROGRAM_ID, new Date(2026, 11, 5, 9, 30, 0))
     );
   });
 });

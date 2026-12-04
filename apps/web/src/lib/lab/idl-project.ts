@@ -96,10 +96,15 @@ export function buildIdlProjectFiles(
   };
 }
 
-/** The project as a zip, made in the browser. */
+/**
+ * The project as a zip, made in the browser. The files carry the time of the
+ * download: a build tool that compares file times then sees a new download as
+ * changed, also when it is unzipped over an older copy.
+ */
 export function buildIdlProjectZip(
   source: string,
-  programId: string
+  programId: string,
+  now: Date = new Date()
 ): Uint8Array {
   const files = buildIdlProjectFiles(source, programId);
   return zipSync(
@@ -109,7 +114,6 @@ export function buildIdlProjectZip(
         strToU8(content),
       ])
     ),
-    // A fixed time, so the same source gives the same bytes.
-    { mtime: new Date("2026-01-01T00:00:00Z") }
+    { mtime: now }
   );
 }
