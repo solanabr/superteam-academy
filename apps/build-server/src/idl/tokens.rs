@@ -31,6 +31,12 @@ pub fn read(source: &str) -> Result<TokenStream> {
     if scan.cfg_attribute {
         bail!("`cfg` and `cfg_attr` attributes are not supported");
     }
+    // `anchor idl build` names a type by its full path. Its path rewrite does not match
+    // a path with `r#`, so the IDL would keep the full path where the emitter writes the
+    // name.
+    if scan.raw_identifier {
+        bail!("raw identifiers (`r#name`) are not supported");
+    }
     Ok(tokens)
 }
 
@@ -39,6 +45,8 @@ pub struct Scan {
     pub depth: usize,
     /// An attribute names `cfg` or `cfg_attr`.
     pub cfg_attribute: bool,
+    /// A name is a raw identifier, such as `r#type`.
+    pub raw_identifier: bool,
 }
 
 /// One bracket group, or the whole file, while `scan` reads it.
@@ -82,6 +90,7 @@ pub fn scan(tokens: &TokenStream) -> Scan {
     let mut out = Scan {
         depth: 0,
         cfg_attribute: false,
+        raw_identifier: false,
     };
     let mut stack = vec![Level::new(tokens.clone(), 0)];
     while let Some(level) = stack.last_mut() {
@@ -127,7 +136,12 @@ pub fn scan(tokens: &TokenStream) -> Scan {
                 }
                 inner = Some(Level::new(g.stream(), depth));
             }
-            TokenTree::Ident(_) | TokenTree::Literal(_) => {}
+            TokenTree::Ident(i) => {
+                if i.to_string().starts_with("r#") {
+                    out.raw_identifier = true;
+                }
+            }
+            TokenTree::Literal(_) => {}
         }
         if let Some(inner) = inner {
             stack.push(inner);

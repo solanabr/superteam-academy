@@ -10,14 +10,18 @@
 //! returns an error. `super` lists what returns an error.
 
 use {
+    super::{MAX_ACCOUNT_ITEMS, MAX_COMPOSITE_DEPTH, MAX_IDL_BYTES, MAX_TYPE_DEPTH},
     anchor_lang_idl_spec as spec,
     anchor_syn::{AccountField, AccountsStruct, Field, SeedsExpr, SysvarTy, Ty},
     anyhow::{anyhow, bail, Result},
     quote::ToTokens,
     regex::Regex,
     sha2::{Digest, Sha256},
-    std::collections::{BTreeMap, BTreeSet},
-    syn::ext::IdentExt,
+    std::{
+        collections::{BTreeMap, BTreeSet, HashMap},
+        rc::Rc,
+    },
+    syn::{punctuated::Punctuated, Token},
 };
 
 /// `metadata.version`: the `version` of `programs/Cargo.toml`, which every build
@@ -27,8 +31,138 @@ pub const PROGRAM_VERSION: &str = "0.1.0";
 /// The address `anchor idl build` gets from `<System as Id>::id()`.
 const SYSTEM_PROGRAM_ID: &str = "11111111111111111111111111111111";
 
+/// Names that the emitter reads as Anchor's or as built in, wherever they are in scope.
+/// An import of one of them from another crate gives no IDL.
+const ANCHOR_NAMES: &[&str] = &[
+    "ID",
+    "id",
+    "System",
+    "Clock",
+    "Rent",
+    "EpochSchedule",
+    "Fees",
+    "RecentBlockhashes",
+    "SlotHashes",
+    "SlotHistory",
+    "StakeHistory",
+    "Instructions",
+    "Rewards",
+    "Account",
+    "AccountInfo",
+    "AccountLoader",
+    "Context",
+    "Interface",
+    "InterfaceAccount",
+    "LazyAccount",
+    "Migration",
+    "Program",
+    "Signer",
+    "SystemAccount",
+    "Sysvar",
+    "UncheckedAccount",
+    "UpgradeableLoaderState",
+    "Pubkey",
+    "String",
+    "Vec",
+    "Option",
+    "Box",
+];
+
+/// The type and value names of `anchor_lang::prelude` in anchor-lang 1.1.2
+/// (`src/lib.rs`, `pub mod prelude`), with the names of its glob re-exports: the
+/// modules of `anchor_lang::solana_program` and the items of `anchor-lang-error`. Its
+/// other globs export macros only.
+const PRELUDE_NAMES: &[&str] = &[
+    "LazyAccount",
+    "IdlBuild",
+    "anchor_lang",
+    "Account",
+    "AccountLoader",
+    "Interface",
+    "InterfaceAccount",
+    "Migration",
+    "Program",
+    "Signer",
+    "SystemAccount",
+    "Sysvar",
+    "UncheckedAccount",
+    "Context",
+    "CpiContext",
+    "UpgradeableLoaderState",
+    "System",
+    "AccountDeserialize",
+    "AccountSerialize",
+    "Accounts",
+    "AccountsClose",
+    "AccountsExit",
+    "AnchorDeserialize",
+    "AnchorSerialize",
+    "Discriminator",
+    "DuplicateMutableAccountKeys",
+    "Id",
+    "InitSpace",
+    "Key",
+    "Lamports",
+    "Owner",
+    "Owners",
+    "ProgramData",
+    "Result",
+    "Space",
+    "ToAccountInfo",
+    "ToAccountInfos",
+    "ToAccountMetas",
+    "next_account_info",
+    "AccountInfo",
+    "AccountMeta",
+    "ProgramError",
+    "Pubkey",
+    "account_info",
+    "clock",
+    "feature",
+    "msg",
+    "entrypoint",
+    "program_error",
+    "program_memory",
+    "program_option",
+    "program_pack",
+    "pubkey",
+    "system_program",
+    "system_instruction",
+    "instruction",
+    "rent",
+    "program",
+    "bpf_loader_upgradeable",
+    "log",
+    "sysvar",
+    "borsh",
+    "ERROR_CODE_OFFSET",
+    "ComparedValues",
+    "Error",
+    "ErrorCode",
+    "ErrorOrigin",
+    "AnchorError",
+    "ProgramErrorWithOrigin",
+    "Source",
+    "Clock",
+    "Instructions",
+    "StakeHistory",
+    "EpochSchedule",
+    "Rent",
+    "Rewards",
+    "SlotHashes",
+    "SlotHistory",
+    "SolanaSysvar",
+    "thiserror",
+];
+
+/// The crates a learner's program can name without `extern crate`: the dependencies of
+/// `programs/Cargo.toml` and the standard library. A path that starts with one of them
+/// is from another crate, also when the crate has a module with that name.
+pub const EXTERN_CRATES: &[&str] = &["anchor_lang", "borsh", "std", "core", "alloc"];
+
 pub struct Emitted {
-    pub idl: spec::Idl,
+    /// The IDL as JSON text.
+    pub json: String,
     /// One line per PDA left out of an account, with the reason.
     pub omitted_pdas: Vec<String>,
 }
@@ -42,6 +176,7 @@ pub type ModuleFile<'a> = dyn FnMut(&str) -> Result<syn::File> + 'a;
 pub fn emit(root: &syn::File, module_file: &mut ModuleFile) -> Result<Emitted> {
     let mut src = Source::default();
     collect(&root.items, true, &mut src, module_file)?;
+    check_imports(&mut src)?;
     Emitter::new(&src)?.run()
 }
 
@@ -59,27 +194,93 @@ struct Source {
     error_enum: Option<(syn::ItemEnum, Option<anchor_syn::ErrorArgs>)>,
     /// Names of structs, enums, unions, type aliases, consts, statics and traits.
     item_names: BTreeSet<String>,
-    /// Every name an item or a `use` makes in the crate, other than `use anchor_lang::..`.
-    /// A well-known name (`System`, `Clock`, `ID`) in this set may not be Anchor's.
+    /// Every name an item or a `use` makes in the crate, other than an import from
+    /// `anchor_lang::prelude`. A well-known name (`System`, `Clock`, `ID`) in this set
+    /// may not be Anchor's.
     own_names: BTreeSet<String>,
+    /// Names of functions, which share the value namespace with consts.
+    fn_names: BTreeSet<String>,
     module_names: BTreeSet<String>,
     /// The names of the `mod name;` declarations read so far.
     module_files: BTreeSet<String>,
-    /// The first path segment of each `use ..::*`.
-    glob_roots: Vec<String>,
+    /// Each `use` that imports one name, and each glob `use`. `check_imports` reads
+    /// them when all names of the crate are known.
+    imports: Vec<UsePath>,
+    globs: Vec<UsePath>,
+}
+
+/// The path of a `use`, without the imported name.
+struct UsePath {
+    /// The path starts with `::`, so it names another crate.
+    leading_colon: bool,
+    segments: Vec<String>,
+    /// The name the `use` makes. Empty for a glob.
+    name: String,
+}
+
+impl UsePath {
+    fn is_prelude(&self) -> bool {
+        self.segments == ["anchor_lang", "prelude"]
+    }
 }
 
 impl Source {
     /// True when `name` can only mean the item Anchor's prelude or `declare_id!` gives:
-    /// no item or `use` of the crate makes it, and every glob import is from
-    /// `anchor_lang` or from the crate.
+    /// no item or `use` of the crate makes it. `check_imports` has refused every glob
+    /// import that could make it.
     fn is_anchor_name(&self, name: &str) -> bool {
-        let local_globs = self.glob_roots.iter().all(|root| {
-            matches!(root.as_str(), "anchor_lang" | "crate" | "self" | "super")
-                || self.module_names.contains(root)
-        });
-        local_globs && !self.own_names.contains(name)
+        !self.own_names.contains(name)
     }
+
+    /// The path names an item of this crate.
+    fn is_crate_path(&self, path: &UsePath) -> bool {
+        let first = path.segments.first().unwrap_or(&path.name);
+        !path.leading_colon
+            && (matches!(first.as_str(), "crate" | "self" | "super")
+                || (self.module_names.contains(first) && !EXTERN_CRATES.contains(&first.as_str())))
+    }
+
+    /// Checks a name that the IDL resolves through the crate-wide tables. A module that
+    /// imports only `anchor_lang::prelude` reads the prelude's item of that name, which
+    /// the emitter cannot tell from the crate's.
+    fn check_crate_name(&self, name: &str) -> Result<()> {
+        if PRELUDE_NAMES.contains(&name) {
+            bail!("`{name}` is the name of an `anchor_lang::prelude` item");
+        }
+        Ok(())
+    }
+}
+
+/// Refuses the imports that can change what a name means for the emitter. Runs when
+/// all names of the crate are known.
+fn check_imports(src: &mut Source) -> Result<()> {
+    for glob in &src.globs {
+        if !src.is_crate_path(glob) && !glob.is_prelude() {
+            bail!(
+                "glob import `{}::*` is not supported",
+                glob.segments.join("::")
+            );
+        }
+    }
+    let mut imported = vec![];
+    for import in &src.imports {
+        if import.is_prelude() {
+            continue;
+        }
+        let name = import.name.as_str();
+        let read_by_emitter = ANCHOR_NAMES.contains(&name)
+            || src.item_names.contains(name)
+            || src.module_names.contains(name);
+        if !src.is_crate_path(import) && read_by_emitter {
+            bail!(
+                "import of `{name}` from `{}` is not supported",
+                import.segments.join("::")
+            );
+        }
+        imported.push(import.name.clone());
+    }
+    src.own_names.extend(imported);
+    Ok(())
 }
 
 fn last_seg_is(path: &syn::Path, name: &str) -> bool {
@@ -170,6 +371,7 @@ fn collect(
             }
             syn::Item::Struct(s) => {
                 add_name(src, &s.ident)?;
+                check_safety_comments(s)?;
                 if has_derive(&s.attrs, "Accounts") {
                     if find_attr(&s.attrs, "event_cpi").is_some() {
                         bail!("`#[event_cpi]` on `{}` is not supported", s.ident);
@@ -208,12 +410,19 @@ fn collect(
             syn::Item::Trait(t) => add_name(src, &t.ident)?,
             syn::Item::Fn(f) => {
                 src.own_names.insert(f.sig.ident.to_string());
+                src.fn_names.insert(f.sig.ident.to_string());
             }
-            syn::Item::Use(u) => collect_use(&u.tree, None, src),
-            syn::Item::Impl(_)
-            | syn::Item::ExternCrate(_)
-            | syn::Item::ForeignMod(_)
-            | syn::Item::TraitAlias(_) => {}
+            syn::Item::Use(u) => {
+                let mut path = UsePath {
+                    leading_colon: u.leading_colon.is_some(),
+                    segments: vec![],
+                    name: String::new(),
+                };
+                collect_use(&u.tree, &mut path, src)?;
+            }
+            // `extern crate name as other;` can give a crate a name the emitter reads.
+            syn::Item::ExternCrate(e) => bail!("`extern crate {}` is not supported", e.ident),
+            syn::Item::Impl(_) | syn::Item::ForeignMod(_) | syn::Item::TraitAlias(_) => {}
             _ => bail!("an item kind is not supported"),
         }
     }
@@ -232,12 +441,11 @@ fn read_module_file(
     src: &mut Source,
     module_file: &mut ModuleFile,
 ) -> Result<syn::File> {
-    let name = m.ident.unraw().to_string();
+    let name = m.ident.to_string();
     if !is_root {
         bail!("module `{name}` is declared in a module, so its file is in a folder");
     }
-    let is_path = |a: &syn::Attribute| a.path().get_ident().is_some_and(|i| i.unraw() == "path");
-    if m.attrs.iter().any(is_path) {
+    if m.attrs.iter().any(|a| a.path().is_ident("path")) {
         bail!("module `{name}` has a `#[path]` attribute");
     }
     if find_attr(&m.attrs, "program").is_some() {
@@ -250,29 +458,89 @@ fn read_module_file(
     module_file(&name)
 }
 
-/// Records the names a `use` brings in. `root` is the first segment of the path.
-fn collect_use(tree: &syn::UseTree, root: Option<&str>, src: &mut Source) {
+/// Records each name and glob a `use` imports. `path` is the path down to `tree`.
+fn collect_use(tree: &syn::UseTree, path: &mut UsePath, src: &mut Source) -> Result<()> {
+    let record = |path: &UsePath, name: String| UsePath {
+        leading_colon: path.leading_colon,
+        segments: path.segments.clone(),
+        name,
+    };
     match tree {
         syn::UseTree::Path(p) => {
-            let first = p.ident.to_string();
-            collect_use(&p.tree, Some(root.unwrap_or(&first)), src);
+            path.segments.push(p.ident.to_string());
+            collect_use(&p.tree, path, src)?;
+            path.segments.pop();
         }
-        syn::UseTree::Name(n) if n.ident != "self" => {
-            if root != Some("anchor_lang") {
-                src.own_names.insert(n.ident.to_string());
-            }
+        // `use a::b::{self}` imports module `b`.
+        syn::UseTree::Name(n) if n.ident == "self" => {
+            let name = path
+                .segments
+                .last()
+                .cloned()
+                .ok_or_else(|| anyhow!("`use self` is not supported"))?;
+            let mut import = record(path, name);
+            import.segments.pop();
+            src.imports.push(import);
         }
-        syn::UseTree::Name(_) => {}
+        syn::UseTree::Name(n) => src.imports.push(record(path, n.ident.to_string())),
         syn::UseTree::Rename(r) => {
-            src.own_names.insert(r.rename.to_string());
+            bail!("`use {} as {}` is not supported", r.ident, r.rename)
         }
-        syn::UseTree::Glob(_) => src.glob_roots.push(root.unwrap_or_default().to_owned()),
+        syn::UseTree::Glob(_) => src.globs.push(record(path, String::new())),
         syn::UseTree::Group(g) => {
             for tree in &g.items {
-                collect_use(tree, root, src);
+                collect_use(tree, path, src)?;
             }
         }
     }
+    Ok(())
+}
+
+/// anchor-syn 1.1.2 `CrateContext::safety_checks`, which `anchor idl build` runs on each
+/// struct of the crate: in a struct that derives `Accounts`, a field whose type is
+/// `UncheckedAccount` or starts with `AccountInfo` needs an attribute string that has
+/// `CHECK` in it. The conditions are anchor-syn's, as written there.
+fn check_safety_comments(s: &syn::ItemStruct) -> Result<()> {
+    let derives_accounts = s.attrs.iter().any(|attr| {
+        attr.path().is_ident("derive")
+            && attr
+                .parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)
+                .ok()
+                .is_some_and(|args| {
+                    args.iter()
+                        .any(|m| matches!(m, syn::Meta::Path(p) if p.is_ident("Accounts")))
+                })
+    });
+    if !derives_accounts {
+        return Ok(());
+    }
+    for field in &s.fields {
+        let unchecked = match &field.ty {
+            syn::Type::Path(syn::TypePath {
+                path: syn::Path { segments, .. },
+                ..
+            }) => {
+                (segments.len() == 1 && segments[0].ident == "UncheckedAccount")
+                    || segments[0].ident == "AccountInfo"
+            }
+            _ => false,
+        };
+        let documented = field.attrs.iter().any(|attr| {
+            matches!(&attr.meta, syn::Meta::NameValue(syn::MetaNameValue {
+                value: syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(s), .. }),
+                ..
+            }) if s.value().contains("CHECK"))
+        });
+        if unchecked && !documented {
+            let name = field
+                .ident
+                .as_ref()
+                .map(|i| i.to_string())
+                .unwrap_or_default();
+            bail!("field `{name}` of `{}` has no `/// CHECK:` doc", s.ident);
+        }
+    }
+    Ok(())
 }
 
 fn discriminator(namespace: &str, name: &str) -> Vec<u8> {
@@ -309,6 +577,17 @@ fn override_discriminator(overrides: &anchor_syn::Overrides) -> Result<Option<Ve
         .as_ref()
         .map(|ts| discriminator_bytes(&syn::parse2(ts.clone())?))
         .transpose()
+}
+
+/// `#[account(zero_copy)]` or `#[account(zero_copy(unsafe))]`.
+fn is_zero_copy_account(attr: &syn::Attribute) -> bool {
+    match &attr.meta {
+        syn::Meta::List(list) => matches!(
+            list.tokens.clone().into_iter().next(),
+            Some(proc_macro2::TokenTree::Ident(i)) if i == "zero_copy"
+        ),
+        _ => false,
+    }
 }
 
 /// The discriminator set by `#[account(..)]`, like `anchor_attribute_account::AccountArgs`.
@@ -381,6 +660,13 @@ enum Seed {
     Omit(String),
 }
 
+/// The names that a seed of one accounts struct can use.
+struct Scope {
+    /// The arguments of `#[instruction(..)]`.
+    args: HashMap<String, String>,
+    fields: Vec<String>,
+}
+
 struct Emitter<'a> {
     src: &'a Source,
     program: &'a anchor_syn::Program,
@@ -388,6 +674,14 @@ struct Emitter<'a> {
     used_types: BTreeSet<String>,
     used_accounts: BTreeSet<String>,
     omitted_pdas: Vec<String>,
+    /// Account items written so far, for `MAX_ACCOUNT_ITEMS`.
+    account_items: usize,
+    /// JSON bytes of the account items and type nodes written so far, for
+    /// `MAX_IDL_BYTES`. These are the parts the IDL can repeat or expand: an accounts
+    /// struct at each use, a type alias at each use. Each count is at most the bytes the
+    /// part takes in the IDL JSON, so the count passes the bound only when the IDL does.
+    written_bytes: usize,
+    scopes: HashMap<String, Rc<Scope>>,
 }
 
 impl<'a> Emitter<'a> {
@@ -405,7 +699,41 @@ impl<'a> Emitter<'a> {
             used_types: BTreeSet::new(),
             used_accounts: BTreeSet::new(),
             omitted_pdas: vec![],
+            account_items: 0,
+            written_bytes: 0,
+            scopes: HashMap::new(),
         })
+    }
+
+    /// The scope of `s`, read once per accounts struct.
+    fn scope(&mut self, s: &AccountsStruct) -> Rc<Scope> {
+        self.scopes
+            .entry(s.ident.to_string())
+            .or_insert_with(|| {
+                Rc::new(Scope {
+                    args: s.instruction_args().unwrap_or_default(),
+                    fields: s.field_names(),
+                })
+            })
+            .clone()
+    }
+
+    /// Counts one more account item against `MAX_ACCOUNT_ITEMS`.
+    fn count_account_item(&mut self) -> Result<()> {
+        self.account_items += 1;
+        if self.account_items > MAX_ACCOUNT_ITEMS {
+            bail!("the IDL has more than {MAX_ACCOUNT_ITEMS} account items");
+        }
+        Ok(())
+    }
+
+    /// Counts `bytes` more JSON bytes against `MAX_IDL_BYTES`.
+    fn count_bytes(&mut self, bytes: usize) -> Result<()> {
+        self.written_bytes += bytes;
+        if self.written_bytes > MAX_IDL_BYTES {
+            bail!("the IDL is larger than {MAX_IDL_BYTES} bytes");
+        }
+        Ok(())
     }
 
     fn run(mut self) -> Result<Emitted> {
@@ -420,10 +748,12 @@ impl<'a> Emitter<'a> {
                 None => None,
             }
             .unwrap_or_else(|| discriminator("global", &name));
+            let accounts_name = ix.anchor_ident.to_string();
+            src.check_crate_name(&accounts_name)?;
             let accounts_struct = src
                 .accounts_structs
-                .get(&ix.anchor_ident.to_string())
-                .ok_or_else(|| anyhow!("accounts struct `{}` not found", ix.anchor_ident))?;
+                .get(&accounts_name)
+                .ok_or_else(|| anyhow!("accounts struct `{accounts_name}` not found"))?;
             let args = ix
                 .args
                 .iter()
@@ -535,92 +865,106 @@ impl<'a> Emitter<'a> {
             // Left out on purpose: the call panel does not read `#[constant]` items.
             constants: vec![],
         };
-        after_join(&idl)?;
+        let json = serde_json::to_string(&idl)?;
+        if json.len() > MAX_IDL_BYTES {
+            bail!("the IDL is larger than {MAX_IDL_BYTES} bytes");
+        }
+        after_join(&idl, &json)?;
         Ok(Emitted {
-            idl,
+            json,
             omitted_pdas: self.omitted_pdas,
         })
     }
 
     /// Port of anchor-syn's `idl::defined::gen_idl_type`, without generics.
     fn idl_type(&mut self, ty: &syn::Type) -> Result<spec::IdlType> {
+        self.idl_type_at(ty, 0)
+    }
+
+    /// `idl_type` for a type `steps` steps into the type the IDL writes: each `Option`,
+    /// `Vec`, `Box`, array and type alias above it is one step.
+    fn idl_type_at(&mut self, ty: &syn::Type, steps: usize) -> Result<spec::IdlType> {
         use spec::IdlType as T;
-        // A chain of aliases is at most as long as the list of aliases.
-        let mut ty = ty;
-        for _ in 0..=self.src.aliases.len() {
-            match ty {
-                syn::Type::Path(path) => {
-                    let Some(seg) = single_segment(path) else {
-                        bail!("a type path with more than one segment is not supported");
-                    };
-                    let name = seg.ident.to_string();
-                    return Ok(match name.as_str() {
-                        "bool" => T::Bool,
-                        "u8" => T::U8,
-                        "i8" => T::I8,
-                        "u16" => T::U16,
-                        "i16" => T::I16,
-                        "u32" => T::U32,
-                        "i32" => T::I32,
-                        "f32" => T::F32,
-                        "u64" => T::U64,
-                        "i64" => T::I64,
-                        "f64" => T::F64,
-                        "u128" => T::U128,
-                        "i128" => T::I128,
-                        "String" | "str" => T::String,
-                        "Pubkey" => T::Pubkey,
-                        "Option" => T::Option(Box::new(self.idl_type(first_type_arg(seg)?)?)),
-                        "Vec" => {
-                            let arg = first_type_arg(seg)?;
-                            // anchor-syn checks the written type, not what an alias means.
-                            if the_only_segment_is(arg, "u8") {
-                                T::Bytes
-                            } else {
-                                T::Vec(Box::new(self.idl_type(arg)?))
-                            }
-                        }
-                        "Box" => self.idl_type(first_type_arg(seg)?)?,
-                        _ if self.src.aliases.contains_key(&name) => {
-                            let alias = &self.src.aliases[&name];
-                            if !alias.generics.params.is_empty() || !seg.arguments.is_none() {
-                                bail!("generic type alias `{name}` is not supported");
-                            }
-                            ty = &alias.ty;
-                            continue;
-                        }
-                        _ if self.src.structs.contains_key(&name)
-                            || self.src.enums.contains_key(&name) =>
-                        {
-                            if !seg.arguments.is_none() {
-                                bail!("generic arguments on `{name}` are not supported");
-                            }
-                            self.used_types.insert(name.clone());
-                            T::Defined {
-                                name,
-                                generics: vec![],
-                            }
-                        }
-                        _ => bail!("type `{name}` is not defined in the crate"),
-                    });
-                }
-                syn::Type::Array(arr) => {
-                    let len = match &arr.len {
-                        syn::Expr::Lit(syn::ExprLit {
-                            lit: syn::Lit::Int(i),
-                            ..
-                        }) => i.base10_parse::<usize>()?,
-                        _ => bail!("an array length that is not a literal is not supported"),
-                    };
-                    return Ok(T::Array(
-                        Box::new(self.idl_type(&arr.elem)?),
-                        spec::IdlArrayLen::Value(len),
-                    ));
-                }
-                _ => bail!("a type kind is not supported"),
-            }
+        if steps > MAX_TYPE_DEPTH {
+            bail!("a type has more than {MAX_TYPE_DEPTH} steps");
         }
-        bail!("type aliases form a loop")
+        let src = self.src;
+        let node = match ty {
+            syn::Type::Path(path) => {
+                let Some(seg) = single_segment(path) else {
+                    bail!("a type path with more than one segment is not supported");
+                };
+                let name = seg.ident.to_string();
+                match name.as_str() {
+                    "bool" => T::Bool,
+                    "u8" => T::U8,
+                    "i8" => T::I8,
+                    "u16" => T::U16,
+                    "i16" => T::I16,
+                    "u32" => T::U32,
+                    "i32" => T::I32,
+                    "f32" => T::F32,
+                    "u64" => T::U64,
+                    "i64" => T::I64,
+                    "f64" => T::F64,
+                    "u128" => T::U128,
+                    "i128" => T::I128,
+                    "String" | "str" => T::String,
+                    "Pubkey" => T::Pubkey,
+                    "Option" => {
+                        T::Option(Box::new(self.idl_type_at(first_type_arg(seg)?, steps + 1)?))
+                    }
+                    "Vec" => {
+                        let arg = first_type_arg(seg)?;
+                        // anchor-syn checks the written type, not what an alias means.
+                        if the_only_segment_is(arg, "u8") {
+                            T::Bytes
+                        } else {
+                            T::Vec(Box::new(self.idl_type_at(arg, steps + 1)?))
+                        }
+                    }
+                    "Box" => return self.idl_type_at(first_type_arg(seg)?, steps + 1),
+                    _ if src.aliases.contains_key(&name) => {
+                        src.check_crate_name(&name)?;
+                        let alias = &src.aliases[&name];
+                        if !alias.generics.params.is_empty() || !seg.arguments.is_none() {
+                            bail!("generic type alias `{name}` is not supported");
+                        }
+                        return self.idl_type_at(&alias.ty, steps + 1);
+                    }
+                    _ if src.structs.contains_key(&name) || src.enums.contains_key(&name) => {
+                        src.check_crate_name(&name)?;
+                        if !seg.arguments.is_none() {
+                            bail!("generic arguments on `{name}` are not supported");
+                        }
+                        self.used_types.insert(name.clone());
+                        T::Defined {
+                            name,
+                            generics: vec![],
+                        }
+                    }
+                    _ => bail!("type `{name}` is not defined in the crate"),
+                }
+            }
+            syn::Type::Array(arr) => {
+                let len = match &arr.len {
+                    syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Int(i),
+                        ..
+                    }) => i.base10_parse::<usize>()?,
+                    _ => bail!("an array length that is not a literal is not supported"),
+                };
+                T::Array(
+                    Box::new(self.idl_type_at(&arr.elem, steps + 1)?),
+                    spec::IdlArrayLen::Value(len),
+                )
+            }
+            _ => bail!("a type kind is not supported"),
+        };
+        // `Box` and an alias write no node. Each other node takes at least 4 bytes of
+        // JSON (`"u8"`).
+        self.count_bytes(4)?;
+        Ok(node)
     }
 
     fn fields(&mut self, fields: &syn::Fields) -> Result<Option<spec::IdlDefinedFields>> {
@@ -683,7 +1027,8 @@ impl<'a> Emitter<'a> {
                 .segments
                 .first()
                 .is_some_and(|s| s.ident == "repr" || s.ident == "zero_copy")
-        }) {
+        }) || find_attr(attrs, "account").is_some_and(is_zero_copy_account)
+        {
             bail!("`repr` and zero-copy on `{name}` are not supported");
         }
         let derived = derives(attrs);
@@ -718,17 +1063,22 @@ impl<'a> Emitter<'a> {
         s: &AccountsStruct,
         depth: usize,
     ) -> Result<Vec<spec::IdlInstructionAccountItem>> {
-        if depth > self.src.accounts_structs.len() {
-            bail!("composite accounts form a loop");
+        // A loop of composite structs also stops here.
+        if depth > MAX_COMPOSITE_DEPTH {
+            bail!("composite accounts nest more than {MAX_COMPOSITE_DEPTH} levels deep");
         }
         if s.generics.type_params().next().is_some() || s.generics.const_params().next().is_some() {
             bail!("generic accounts struct `{}` is not supported", s.ident);
         }
+        let scope = self.scope(s);
         let mut items = vec![];
         for field in &s.fields {
+            self.count_account_item()?;
             items.push(match field {
                 AccountField::Field(f) => {
-                    spec::IdlInstructionAccountItem::Single(self.account(f, s)?)
+                    let account = self.account(f, s, &scope)?;
+                    self.count_bytes(serde_json::to_string(&account)?.len())?;
+                    spec::IdlInstructionAccountItem::Single(account)
                 }
                 AccountField::CompositeField(c) => {
                     let syn::Type::Path(path) = &c.raw_field.ty else {
@@ -737,13 +1087,18 @@ impl<'a> Emitter<'a> {
                     let Some(seg) = single_segment(path) else {
                         bail!("composite field `{}`: a path with more than one segment is not supported", c.ident);
                     };
+                    let inner_name = seg.ident.to_string();
+                    self.src.check_crate_name(&inner_name)?;
                     let inner = self
                         .src
                         .accounts_structs
-                        .get(&seg.ident.to_string())
-                        .ok_or_else(|| anyhow!("composite accounts `{}` not found", seg.ident))?;
+                        .get(&inner_name)
+                        .ok_or_else(|| anyhow!("composite accounts `{inner_name}` not found"))?;
+                    let name = c.ident.to_string();
+                    // `{"name":"..","accounts":[..]}` without the inner items.
+                    self.count_bytes(name.len() + 25)?;
                     spec::IdlInstructionAccountItem::Composite(spec::IdlInstructionAccounts {
-                        name: c.ident.to_string(),
+                        name,
                         accounts: self.accounts(inner, depth + 1)?,
                     })
                 }
@@ -752,7 +1107,12 @@ impl<'a> Emitter<'a> {
         Ok(items)
     }
 
-    fn account(&mut self, f: &Field, s: &AccountsStruct) -> Result<spec::IdlInstructionAccount> {
+    fn account(
+        &mut self,
+        f: &Field,
+        s: &AccountsStruct,
+        scope: &Scope,
+    ) -> Result<spec::IdlInstructionAccount> {
         match &f.ty {
             Ty::Account(t) => {
                 let is_loader_state = t
@@ -768,6 +1128,7 @@ impl<'a> Emitter<'a> {
                         .ok_or_else(|| anyhow!("account `{}`: type path not supported", f.ident))?;
                     // `anchor idl build` lists the type when `owner() == crate::ID`:
                     // here, when it is an `#[account]` struct of the crate.
+                    self.src.check_crate_name(&name)?;
                     match self.src.structs.get(&name) {
                         Some(item) if find_attr(&item.attrs, "account").is_some() => {
                             self.used_accounts.insert(name);
@@ -794,7 +1155,7 @@ impl<'a> Emitter<'a> {
             signer: matches!(f.ty, Ty::Signer) || f.constraints.is_signer(),
             optional: f.is_optional,
             address: self.address(f)?,
-            pda: self.pda(f, s)?,
+            pda: self.pda(f, s, scope)?,
             relations: relations(f, s),
         })
     }
@@ -886,9 +1247,7 @@ impl<'a> Emitter<'a> {
                                 known("ID", &self.program_id)
                             }
                             [name] if p.path.leading_colon.is_none() => self
-                                .src
-                                .consts
-                                .get(name)
+                                .crate_const(name)?
                                 .and_then(pubkey_macro)
                                 .map(Some)
                                 .ok_or_else(unread),
@@ -917,7 +1276,12 @@ impl<'a> Emitter<'a> {
 
     /// Port of anchor-syn's `idl::accounts::get_pda`. A seed that needs evaluation
     /// leaves the PDA out of the account.
-    fn pda(&mut self, f: &Field, s: &AccountsStruct) -> Result<Option<spec::IdlPda>> {
+    fn pda(
+        &mut self,
+        f: &Field,
+        s: &AccountsStruct,
+        scope: &Scope,
+    ) -> Result<Option<spec::IdlPda>> {
         let Some(group) = &f.constraints.seeds else {
             // anchor-syn derives a PDA from associated-token constraints.
             let ata = f.constraints.associated_token.is_some()
@@ -937,7 +1301,7 @@ impl<'a> Emitter<'a> {
         match &group.seeds {
             SeedsExpr::List(list) => {
                 for expr in list {
-                    match self.seed(expr, s) {
+                    match self.seed(expr, s, scope)? {
                         Seed::Read(seed) => seeds.push(seed),
                         Seed::Omit(why) => {
                             omitted = Some(why);
@@ -949,7 +1313,7 @@ impl<'a> Emitter<'a> {
             SeedsExpr::Expr(_) => omitted = Some("seeds that are not a list".into()),
         }
         let program = match (&omitted, &group.program_seed) {
-            (None, Some(expr)) => match self.seed(expr, s) {
+            (None, Some(expr)) => match self.seed(expr, s, scope)? {
                 Seed::Read(seed) => Some(seed),
                 Seed::Omit(why) => {
                     omitted = Some(why);
@@ -967,36 +1331,34 @@ impl<'a> Emitter<'a> {
     }
 
     /// Port of anchor-syn's `idl::accounts::parse_seed`, on the syntax tree.
-    fn seed(&self, expr: &syn::Expr, s: &AccountsStruct) -> Seed {
-        let args = s.instruction_args().unwrap_or_default();
-        let fields = s.field_names();
+    fn seed(&self, expr: &syn::Expr, s: &AccountsStruct, scope: &Scope) -> Result<Seed> {
         let needs_evaluation = || Seed::Omit("a seed needs evaluation".into());
-        match expr {
-            syn::Expr::Reference(r) => self.seed(&r.expr, s),
+        Ok(match expr {
+            syn::Expr::Reference(r) => self.seed(&r.expr, s, scope)?,
             syn::Expr::Lit(l) => match &l.lit {
                 syn::Lit::ByteStr(b) => const_seed(b.value()),
                 syn::Lit::Str(st) => const_seed(st.value().into_bytes()),
                 _ => needs_evaluation(),
             },
             syn::Expr::Path(p) => match p.path.get_ident().map(|i| i.to_string()) {
-                Some(name) if args.contains_key(&name) => {
+                Some(name) if scope.args.contains_key(&name) => {
                     Seed::Read(spec::IdlSeed::Arg(spec::IdlSeedArg { path: name }))
                 }
-                Some(name) if fields.contains(&name) => {
+                Some(name) if scope.fields.contains(&name) => {
                     Seed::Read(spec::IdlSeed::Account(spec::IdlSeedAccount {
                         path: name,
                         account: None,
                     }))
                 }
-                Some(name) => match self.const_bytes(&name) {
+                Some(name) => match self.const_bytes(&name)? {
                     Some(bytes) => const_seed(bytes),
                     None => needs_evaluation(),
                 },
                 None => needs_evaluation(),
             },
-            syn::Expr::MethodCall(_) => self.method_seed(expr, s, &args),
+            syn::Expr::MethodCall(_) => self.method_seed(expr, s, scope)?,
             _ => needs_evaluation(),
-        }
+        })
     }
 
     /// A seed such as `user.key().as_ref()`, `id.to_le_bytes()` or `vault.owner.as_ref()`.
@@ -1004,13 +1366,8 @@ impl<'a> Emitter<'a> {
     /// anchor-syn reads it from the printed tokens: the name is the text before the
     /// first `.`, and the path adds the fields up to the first `()`. A single field
     /// named `key` is dropped from the path.
-    fn method_seed(
-        &self,
-        expr: &syn::Expr,
-        s: &AccountsStruct,
-        args: &std::collections::HashMap<String, String>,
-    ) -> Seed {
-        let needs_evaluation = || Seed::Omit("a seed needs evaluation".into());
+    fn method_seed(&self, expr: &syn::Expr, s: &AccountsStruct, scope: &Scope) -> Result<Seed> {
+        let needs_evaluation = || Ok(Seed::Omit("a seed needs evaluation".into()));
         let mut chain = vec![];
         let mut cur = expr;
         let base = loop {
@@ -1052,20 +1409,20 @@ impl<'a> Emitter<'a> {
                 } else {
                     format!("{name}.{}", subfields.join("."))
                 };
-                if args.contains_key(&name) {
-                    return Seed::Read(spec::IdlSeed::Arg(spec::IdlSeedArg { path }));
+                if scope.args.contains_key(&name) {
+                    return Ok(Seed::Read(spec::IdlSeed::Arg(spec::IdlSeedArg { path })));
                 }
                 if let Some(field) = s.fields.iter().find(|f| field_ident(f) == name) {
                     let account = field.ty_name().filter(|_| !subfields.is_empty());
-                    return Seed::Read(spec::IdlSeed::Account(spec::IdlSeedAccount {
+                    return Ok(Seed::Read(spec::IdlSeed::Account(spec::IdlSeedAccount {
                         path,
                         account,
-                    }));
+                    })));
                 }
                 // anchor-syn runs the expression. Read it only when it gives the bytes
                 // of a const of the crate.
-                match self.const_bytes(&name) {
-                    Some(bytes) if only_byte_views => const_seed(bytes),
+                match self.const_bytes(&name)? {
+                    Some(bytes) if only_byte_views => Ok(const_seed(bytes)),
                     _ => needs_evaluation(),
                 }
             }
@@ -1077,8 +1434,8 @@ impl<'a> Emitter<'a> {
                     && (text.starts_with('"') || text.starts_with("b\""))
                     && text.ends_with('"');
                 match &l.lit {
-                    syn::Lit::ByteStr(b) if plain => const_seed(b.value()),
-                    syn::Lit::Str(st) if plain => const_seed(st.value().into_bytes()),
+                    syn::Lit::ByteStr(b) if plain => Ok(const_seed(b.value())),
+                    syn::Lit::Str(st) if plain => Ok(const_seed(st.value().into_bytes())),
                     _ => needs_evaluation(),
                 }
             }
@@ -1086,9 +1443,23 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// The value of the crate's `const name`, if there is one.
+    fn crate_const(&self, name: &str) -> Result<Option<&'a syn::Expr>> {
+        let Some(expr) = self.src.consts.get(name) else {
+            return Ok(None);
+        };
+        self.src.check_crate_name(name)?;
+        // Consts and functions share one namespace. In a module that sees only the
+        // function, the name means the function.
+        if self.src.fn_names.contains(name) {
+            bail!("`{name}` is the name of a const and of a function");
+        }
+        Ok(Some(expr))
+    }
+
     /// The bytes of a `const` of the crate whose value is a literal: `b"note"`,
     /// `"note"` or `[1, 2]`.
-    fn const_bytes(&self, name: &str) -> Option<Vec<u8>> {
+    fn const_bytes(&self, name: &str) -> Result<Option<Vec<u8>>> {
         fn literal(expr: &syn::Expr) -> Option<Vec<u8>> {
             match expr {
                 syn::Expr::Reference(r) => literal(&r.expr),
@@ -1101,19 +1472,18 @@ impl<'a> Emitter<'a> {
                 _ => None,
             }
         }
-        literal(self.src.consts.get(name)?)
+        Ok(self.crate_const(name)?.and_then(literal))
     }
 }
 
 /// The steps `anchor idl build` runs on the IDL after it joins the parts: anchor-lang-idl
-/// 0.1.4 `convert_module_paths`, then `verify`.
-fn after_join(idl: &spec::Idl) -> Result<()> {
+/// 0.1.4 `convert_module_paths`, then `verify`. `json` is `idl` serialized.
+fn after_join(idl: &spec::Idl, json: &str) -> Result<()> {
     // `convert_module_paths` writes each JSON string that is a whole path (`a::b::Name`)
     // as `Name`, unless another path ends in `Name`. In its input, each type has its full
     // path as its name, which the emitter does not know. The emitter's own names never
     // have `::`, so a match is a doc line or an error message.
-    let text = serde_json::to_string(idl)?;
-    if Regex::new(r#""(\w+::)+(\w+)""#)?.is_match(&text) {
+    if Regex::new(r#""(\w+::)+(\w+)""#)?.is_match(json) {
         bail!("a doc line or error message is a path, which `anchor idl build` rewrites");
     }
     verify(idl)

@@ -294,7 +294,8 @@ pub struct BuildResult {
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<String>,
-    pub idl: Option<serde_json::Value>,
+    /// The program's IDL as JSON text, sent as it is: an IDL object or `null`.
+    pub idl: Option<Box<serde_json::value::RawValue>>,
     /// Base64-encoded .so binary, included in the build response to avoid
     /// Cloud Run multi-instance routing issues with separate /deploy requests.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1085,6 +1086,29 @@ struct A;"#
         assert_eq!(json["diagnostics"], serde_json::json!([]));
     }
 
+    #[test]
+    fn the_idl_field_keeps_its_name_and_shape() {
+        let idl = serde_json::json!({
+            "address": "Cv7XRkh4Gmko75pqa6aoJWjCVDh8zDb5uUoMVhnvVDkX",
+            "metadata": { "name": "first_program", "version": "0.1.0", "spec": "0.1.0" },
+            "instructions": [{ "name": "ping", "args": [{ "name": "n", "type": "u8" }] }],
+        });
+        let result = |idl| BuildResult {
+            success: true,
+            stderr: String::new(),
+            diagnostics: Vec::new(),
+            uuid: None,
+            idl,
+            binary_b64: None,
+        };
+        let text = serde_json::value::RawValue::from_string(idl.to_string()).unwrap();
+        let with_idl = serde_json::to_value(result(Some(text))).unwrap();
+        assert_eq!(with_idl["idl"], idl);
+        let without_idl = serde_json::to_value(result(None)).unwrap();
+        assert!(without_idl.as_object().unwrap().contains_key("idl"));
+        assert_eq!(without_idl["idl"], serde_json::Value::Null);
+    }
+
     #[tokio::test]
     async fn the_idl_step_never_changes_the_build_outcome() {
         let first_lesson = include_str!(concat!(
@@ -1151,6 +1175,11 @@ struct A;"#
             assert_eq!(after.uuid, before.uuid);
             assert_eq!(after.binary_b64, before.binary_b64);
             assert_eq!(after.idl.is_some(), has_idl, "success = {success}");
+            // The JSON text is an IDL object.
+            if let Some(idl) = &after.idl {
+                let idl: serde_json::Value = serde_json::from_str(idl.get()).unwrap();
+                assert!(idl["instructions"].is_array());
+            }
         }
     }
 

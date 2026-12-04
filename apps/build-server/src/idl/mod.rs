@@ -22,10 +22,20 @@
 //! - generic parameters on an accounts struct or on a type in the IDL, and generic
 //!   type aliases;
 //! - zero-copy (`#[account(zero_copy)]`, `#[zero_copy]`, `AccountLoader`), `#[repr]`
-//!   and bytemuck types;
+//!   and bytemuck types, also as the type of a field or an argument;
 //! - item macros, which can make items the emitter does not see: `macro_rules!`,
 //!   `declare_program!` and every other macro in item position except `declare_id!`;
-//! - a `#[cfg]` or `#[cfg_attr]` attribute anywhere in a file the emitter reads;
+//! - a `#[cfg]` or `#[cfg_attr]` attribute, or a raw identifier (`r#name`), anywhere in
+//!   a file the emitter reads;
+//! - an import that can change what a name means: any `use .. as ..`, `extern crate`, a
+//!   glob import from a path other than `crate`, `self`, `super`, a module of the crate
+//!   or `anchor_lang::prelude`, and an import from another crate of a name the emitter
+//!   reads (an item or module name of the crate, `ID`, `id`, `System`, a sysvar, an
+//!   account type such as `Program` or `Account`, `Pubkey`, `Vec`, `Option`, ..);
+//! - a crate item that the IDL names and that has the name of an `anchor_lang::prelude`
+//!   item, because a module that imports only the prelude reads the prelude's item;
+//! - a field of type `UncheckedAccount` or `AccountInfo` in a `#[derive(Accounts)]`
+//!   struct with no `/// CHECK:` doc, which `anchor idl build` refuses;
 //! - a custom discriminator that is not a literal (`discriminator = MY_DISC`), and an
 //!   account namespace (`#[account("ns")]`);
 //! - discriminators that `anchor idl build` refuses: an empty one, two where one starts
@@ -41,10 +51,14 @@
 //!   `pubkey!` const of the crate;
 //! - `System`, a sysvar, `ID` or `id` that the crate defines itself or may import from
 //!   another crate;
+//! - a const that a seed or an `address` reads, when a function of the crate has the
+//!   same name;
 //! - `LazyAccount`, `InterfaceAccount`, `Migration`, associated-token constraints and
 //!   `#[event_cpi]`;
 //! - two items with one name, more than one `#[program]` or `#[error_code]`, no
 //!   `#[program]`, or no `declare_id!` in the crate root;
+//! - an IDL past one of the output bounds: `MAX_COMPOSITE_DEPTH`, `MAX_ACCOUNT_ITEMS`,
+//!   `MAX_TYPE_DEPTH` or `MAX_IDL_BYTES`;
 //! - nesting deeper than `MAX_NESTING_DEPTH`, a parse error, a panic in the parser, or
 //!   no answer within `EMITTER_TIME_LIMIT`.
 //!
@@ -58,7 +72,7 @@ mod tokens;
 
 use crate::cache::Files;
 use anyhow::{anyhow, bail, Result};
-use serde_json::Value;
+use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
@@ -67,11 +81,33 @@ use tracing::{debug, info, warn};
 /// The deepest nesting the IDL step reads, as `tokens::scan` counts it.
 pub const MAX_NESTING_DEPTH: usize = 256;
 
-/// The stack of the emitter thread. In a debug build, each of the 33 deep shapes in
-/// `tests::deep_shapes_at_the_limit_fit_the_emitter_stack` runs in 8 MiB at
-/// `MAX_NESTING_DEPTH`, and nested blocks need more than 4 MiB. A release build uses
-/// less. Only the pages the thread touches take memory.
-pub const EMITTER_STACK_BYTES: usize = 64 * 1024 * 1024;
+// The output bounds. Each source file is small, but the IDL repeats a composite accounts
+// struct at each use, and a type alias can add a level of nesting at each step. The
+// emitter stops when the IDL it writes passes a bound. Lesson programs use a small part
+// of each bound: a composite one or two levels deep, tens of account items, types two or
+// three levels deep, IDLs of a few KB.
+
+/// The deepest nesting of composite accounts structs in one instruction.
+pub const MAX_COMPOSITE_DEPTH: usize = 16;
+
+/// The most account items (single and composite) in the whole IDL. A transaction can
+/// hold some tens of accounts, so 4096 is far above any real program.
+pub const MAX_ACCOUNT_ITEMS: usize = 4096;
+
+/// The most steps in one IDL type: each `Option`, `Vec`, `Box`, array and type alias is
+/// one step. With `MAX_COMPOSITE_DEPTH` this keeps the IDL JSON less than 128 levels
+/// deep, the most that `serde_json` reads back.
+pub const MAX_TYPE_DEPTH: usize = 32;
+
+/// The largest IDL, as serialized JSON.
+pub const MAX_IDL_BYTES: usize = 1024 * 1024;
+
+/// The stack of the emitter thread. The deepest inputs (`MAX_NESTING_DEPTH`) needed 7 to
+/// 8 MiB in a debug build when this was measured, so this is at least 16 times that
+/// need. `tests::deep_shapes_at_the_limit_fit_an_eighth_of_the_emitter_stack` runs each
+/// deep shape on a thread with `EMITTER_STACK_BYTES / 8`. A release build needs less.
+/// Only the pages the thread touches take memory.
+pub const EMITTER_STACK_BYTES: usize = 128 * 1024 * 1024;
 
 /// How long the build response waits for the IDL.
 pub const EMITTER_TIME_LIMIT: Duration = Duration::from_secs(5);
@@ -83,7 +119,11 @@ compile_error!("the IDL step needs panic = \"unwind\"");
 
 /// The IDL for a finished build, or `None`. `slot` is the build's concurrency permit;
 /// the emitter thread holds it until the thread ends.
-pub async fn for_build(success: bool, files: &Files, slot: OwnedSemaphorePermit) -> Option<Value> {
+pub async fn for_build(
+    success: bool,
+    files: &Files,
+    slot: OwnedSemaphorePermit,
+) -> Option<Box<RawValue>> {
     if !success {
         return None;
     }
@@ -91,7 +131,10 @@ pub async fn for_build(success: bool, files: &Files, slot: OwnedSemaphorePermit)
 }
 
 /// Reads the IDL of the crate in the request files. Runs on the emitter thread.
-fn emit_files(files: &Files) -> Result<Value> {
+///
+/// The IDL leaves the thread as JSON text. The server keeps, copies and sends that text
+/// as it is, so no other thread walks the IDL's nesting.
+fn emit_files(files: &Files) -> Result<Box<RawValue>> {
     let mut by_path = BTreeMap::new();
     for [path, content] in files {
         // The build writes the files in order and the last copy wins. With one copy of
@@ -121,7 +164,7 @@ fn emit_files(files: &Files) -> Result<Value> {
     for line in &emitted.omitted_pdas {
         debug!("IDL: {line}");
     }
-    Ok(serde_json::to_value(&emitted.idl)?)
+    Ok(RawValue::from_string(emitted.json)?)
 }
 
 /// The syntax tree of one source file, after the checks in `tokens::read`.
@@ -133,9 +176,10 @@ fn parse_file(source: &str) -> Result<syn::File> {
 /// stack, and waits at most `time_limit` for it.
 ///
 /// A thread cannot be stopped from outside. After the time limit the response goes out
-/// with `idl: null` and the thread runs on until the parse ends. The size caps of the
-/// build request and `MAX_NESTING_DEPTH` are what bound that work: `emit_files` parses
-/// each request file at most once. The thread holds `slot`, so it still counts against
+/// with `idl: null` and the thread runs on until it ends. The size caps of the build
+/// request, `MAX_NESTING_DEPTH` and the output bounds are what bound that work:
+/// `emit_files` parses each request file at most once, and the emitter stops at the
+/// first output bound it passes. The thread holds `slot`, so it still counts against
 /// the build concurrency limit while it runs. A new thread per run also frees
 /// proc-macro2's per-thread source map.
 async fn run_limited<F>(
@@ -143,9 +187,9 @@ async fn run_limited<F>(
     emit: F,
     slot: OwnedSemaphorePermit,
     time_limit: Duration,
-) -> Option<Value>
+) -> Option<Box<RawValue>>
 where
-    F: FnOnce(&Files) -> Result<Value> + Send + 'static,
+    F: FnOnce(&Files) -> Result<Box<RawValue>> + Send + 'static,
 {
     let spawned = std::thread::Builder::new()
         .name("idl-emitter".into())

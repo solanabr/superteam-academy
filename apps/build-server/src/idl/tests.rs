@@ -1,5 +1,5 @@
 use super::*;
-use serde_json::json;
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::Semaphore;
@@ -21,7 +21,37 @@ fn emitted(name: &str) -> Value {
 
 /// The IDL of a request that has `source` as its only file, `/src/lib.rs`.
 fn emit_json(source: &str) -> Result<Value> {
-    emit_files(&lib_rs(source))
+    emit_value(&lib_rs(source))
+}
+
+/// The IDL of a request, read back from its JSON text.
+fn emit_value(files: &Files) -> Result<Value> {
+    Ok(serde_json::from_str(emit_files(files)?.get())?)
+}
+
+/// The IDL that `for_build` or `run_limited` gives, read back from its JSON text.
+fn value(idl: Option<Box<RawValue>>) -> Option<Value> {
+    idl.map(|idl| serde_json::from_str(idl.get()).unwrap())
+}
+
+/// Checks that each case gives no IDL, for a reason that contains the case's text.
+fn assert_no_idl<T: PartialEq + std::fmt::Debug>(
+    base: &T,
+    cases: Vec<(&str, T, &str)>,
+    emit: impl Fn(&T) -> Result<Value>,
+) {
+    let mut wrong = vec![];
+    for (name, input, reason) in cases {
+        assert_ne!(&input, base, "{name}: the case changes nothing");
+        match emit(&input) {
+            Ok(_) => wrong.push(format!("{name}: gives an IDL")),
+            Err(e) if !format!("{e:#}").contains(reason) => {
+                wrong.push(format!("{name}: the reason is `{e:#}`, not `{reason}`"))
+            }
+            Err(_) => {}
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 /// The request files `/src/<file>` for each fixture file in `files`, in that order.
@@ -109,6 +139,35 @@ pub struct Ping<'info> {{
     )
 }
 
+/// A program whose `Ping` accounts are in module `m`, with `import` in that module.
+/// `Ping` has an account whose `address` is `ID`.
+fn ping_in_module(import: &str) -> String {
+    format!(
+        r#"use anchor_lang::prelude::*;
+declare_id!("Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS");
+#[program]
+pub mod p {{
+    use super::*;
+    pub fn ping(_ctx: Context<Ping>) -> Result<()> {{
+        Ok(())
+    }}
+}}
+pub use m::*;
+pub mod m {{
+    use super::*;
+    {import}
+    #[derive(Accounts)]
+    pub struct Ping<'info> {{
+        pub signer: Signer<'info>,
+        /// CHECK: test
+        #[account(address = ID)]
+        pub me: UncheckedAccount<'info>,
+    }}
+}}
+"#
+    )
+}
+
 // --- Golden files: one real `idl-build` run per fixture ---
 
 #[test]
@@ -161,7 +220,7 @@ async fn a_passed_build_of_the_first_lesson_gets_its_idl() {
     let (_semaphore, slot) = slot();
     let files = lib_rs(&fixture("first_program", "lib.rs"));
     assert_eq!(
-        for_build(true, &files, slot).await,
+        value(for_build(true, &files, slot).await),
         Some(expected("first_program"))
     );
 }
@@ -170,7 +229,7 @@ async fn a_passed_build_of_the_first_lesson_gets_its_idl() {
 async fn a_failed_build_gets_no_idl() {
     let (_semaphore, slot) = slot();
     let files = lib_rs(&fixture("first_program", "lib.rs"));
-    assert_eq!(for_build(false, &files, slot).await, None);
+    assert!(for_build(false, &files, slot).await.is_none());
 }
 
 #[tokio::test]
@@ -186,7 +245,7 @@ async fn a_file_that_no_mod_declares_is_not_read() {
         let (_semaphore, slot) = slot();
         let files = with_file(first_lesson_deploy(), "/src/_nonce.rs", content);
         assert_eq!(
-            for_build(true, &files, slot).await,
+            value(for_build(true, &files, slot).await),
             Some(expected("first_lesson_deploy")),
             "{content}"
         );
@@ -207,7 +266,7 @@ fn address_is_the_program_id_in_declare_id() {
 #[tokio::test]
 async fn golden_first_lesson_deploy() {
     let (_semaphore, slot) = slot();
-    let idl = for_build(true, &first_lesson_deploy(), slot).await.unwrap();
+    let idl = value(for_build(true, &first_lesson_deploy(), slot).await).unwrap();
     assert_eq!(idl, expected("first_lesson_deploy"));
     // The web app writes the id of a new keypair into `declare_id!`.
     let id = "Cv7XRkh4Gmko75pqa6aoJWjCVDh8zDb5uUoMVhnvVDkX";
@@ -219,7 +278,7 @@ async fn golden_first_lesson_deploy() {
 /// `idl-build` run gives them: that run prints the IDL parts of every module.
 #[test]
 fn golden_module_items() {
-    let idl = emit_files(&request("module_items", &["lib.rs", "_verify.rs"])).unwrap();
+    let idl = emit_value(&request("module_items", &["lib.rs", "_verify.rs"])).unwrap();
     assert_eq!(idl, expected("module_items"));
     assert_eq!(idl["events"][0]["name"], "Pinged");
     assert_eq!(idl["errors"].as_array().unwrap().len(), 2);
@@ -254,7 +313,7 @@ fn common_module_forms_still_get_an_idl() {
     ];
     for (name, files) in cases {
         assert_ne!(files, base, "{name}: the case changes nothing");
-        match emit_files(&files) {
+        match emit_value(&files) {
             Ok(idl) => assert_eq!(idl, expected("first_lesson_deploy"), "{name}"),
             Err(e) => panic!("{name} should give an IDL: {e:#}"),
         }
@@ -264,7 +323,7 @@ fn common_module_forms_still_get_an_idl() {
 #[test]
 fn module_files_the_emitter_does_not_read_give_no_idl() {
     let base = first_lesson_deploy();
-    emit_files(&base).expect("the base request has an IDL");
+    emit_value(&base).expect("the base request has an IDL");
     let lib = fixture("first_lesson_deploy", "lib.rs");
     let verify = fixture("first_lesson_deploy", "_verify.rs");
     let declaration = "#[allow(dead_code)]\nmod _verify;\n";
@@ -300,14 +359,16 @@ fn module_files_the_emitter_does_not_read_give_no_idl() {
     let mut path_twice = base.clone();
     path_twice.push(["/src/_verify.rs".into(), verify.clone()]);
 
-    let cases = [
+    let cases = vec![
         (
             "#[path] on the declaration",
             lib_with("#[path = \"_verify.rs\"]\nmod _verify;\n"),
+            "module `_verify` has a `#[path]` attribute",
         ),
         (
             "#[r#path] on the declaration",
             lib_with("#[r#path = \"_verify.rs\"]\nmod _verify;\n"),
+            "raw identifiers",
         ),
         (
             "declaration in an inline module",
@@ -316,6 +377,7 @@ fn module_files_the_emitter_does_not_read_give_no_idl() {
                 "/src/outer/inner.rs",
                 "",
             ),
+            "module `inner` is declared in a module",
         ),
         (
             "declaration in a module file",
@@ -324,30 +386,52 @@ fn module_files_the_emitter_does_not_read_give_no_idl() {
                 "/src/inner.rs",
                 "",
             ),
+            "module `inner` is declared in a module",
         ),
         (
             "declared file not in the request",
             without_file(base.clone(), "/src/_verify.rs"),
+            "/src/_verify.rs is not in the request",
         ),
         (
             "declared file also as mod.rs",
             with_file(base.clone(), "/src/_verify/mod.rs", &verify),
+            "also has /src/_verify/mod.rs",
         ),
         (
             "declared twice",
             lib_with(&format!("{declaration}{declaration}")),
+            "module `_verify` is declared twice",
         ),
-        ("one path twice in the request", path_twice),
-        ("no /src/lib.rs", without_file(base.clone(), "/src/lib.rs")),
-        ("mod lib", lib_with(&format!("{declaration}mod lib;\n"))),
-        ("#[program] module in a file", program_in_a_file),
+        (
+            "one path twice in the request",
+            path_twice,
+            "the request has /src/_verify.rs twice",
+        ),
+        (
+            "no /src/lib.rs",
+            without_file(base.clone(), "/src/lib.rs"),
+            "the request has no /src/lib.rs",
+        ),
+        (
+            "mod lib",
+            lib_with(&format!("{declaration}mod lib;\n")),
+            "module `lib` is /src/lib.rs itself",
+        ),
+        (
+            "#[program] module in a file",
+            program_in_a_file,
+            "`#[program]` module `first_program` is in another file",
+        ),
         (
             "cfg in a module file",
             verify_with("#[cfg(test)]\npub struct A;\n"),
+            "/src/_verify.rs: `cfg` and `cfg_attr` attributes",
         ),
         (
             "item macro in a module file",
             verify_with("macro_rules! m { () => {}; }\n"),
+            "item macro `macro_rules!`",
         ),
         (
             "nesting over the limit in a module file",
@@ -356,11 +440,17 @@ fn module_files_the_emitter_does_not_read_give_no_idl() {
                 "(".repeat(MAX_NESTING_DEPTH),
                 ")".repeat(MAX_NESTING_DEPTH)
             )),
+            "/src/_verify.rs: nesting depth",
         ),
-        ("parse error in a module file", verify_with("pub fn = 1;\n")),
+        (
+            "parse error in a module file",
+            verify_with("pub fn = 1;\n"),
+            "/src/_verify.rs: expected identifier",
+        ),
         (
             "declare_id! in a module file",
             verify_with("declare_id!(\"11111111111111111111111111111111\");\n"),
+            "`declare_id!` must appear once",
         ),
         (
             "one name in the crate root and in a module file",
@@ -369,12 +459,20 @@ fn module_files_the_emitter_does_not_read_give_no_idl() {
                 "/src/lib.rs",
                 &format!("{lib}pub const PING: u8 = 1;\n"),
             ),
+            "two items are named `PING`",
+        ),
+        (
+            "raw identifier in a module file",
+            verify_with("pub struct r#Extra;\n"),
+            "/src/_verify.rs: raw identifiers",
+        ),
+        (
+            "use .. as in a module file",
+            verify_with("use crate::Ping as Other;\n"),
+            "`use Ping as Other` is not supported",
         ),
     ];
-    for (name, files) in cases {
-        assert_ne!(files, base, "{name}: the case changes nothing");
-        assert!(emit_files(&files).is_err(), "{name} should give no IDL");
-    }
+    assert_no_idl(&base, cases, emit_value);
 }
 
 // --- Depth and size caps ---
@@ -403,7 +501,7 @@ async fn input_at_the_depth_limit_gets_an_idl() {
     let (_semaphore, slot) = slot();
     let files = lib_rs(&first_program_at_depth(MAX_NESTING_DEPTH));
     assert_eq!(
-        for_build(true, &files, slot).await,
+        value(for_build(true, &files, slot).await),
         Some(expected("first_program"))
     );
 }
@@ -413,13 +511,13 @@ async fn input_one_level_past_the_depth_limit_gets_null() {
     let source = first_program_at_depth(MAX_NESTING_DEPTH + 1);
     assert!(tokens::read(&source).is_err());
     let (_semaphore, slot) = slot();
-    assert_eq!(for_build(true, &lib_rs(&source), slot).await, None);
+    assert!(for_build(true, &lib_rs(&source), slot).await.is_none());
 }
 
-/// Each shape is as deep as `MAX_NESTING_DEPTH` allows and runs on the real emitter
-/// thread. A stack overflow would stop this test process.
-#[tokio::test]
-async fn deep_shapes_at_the_limit_fit_the_emitter_stack() {
+/// Each shape is as deep as `MAX_NESTING_DEPTH` allows and runs on a thread with an
+/// eighth of `EMITTER_STACK_BYTES`. A stack overflow would stop this test process.
+#[test]
+fn deep_shapes_at_the_limit_fit_an_eighth_of_the_emitter_stack() {
     /// `open` n times, then `middle`, then `close` n times.
     fn nest(open: &str, middle: &str, close: &str, n: usize) -> String {
         format!("{}{middle}{}", open.repeat(n), close.repeat(n))
@@ -642,10 +740,15 @@ async fn deep_shapes_at_the_limit_fit_the_emitter_stack() {
     ];
     for (name, make, step) in shapes {
         let deep = near_depth(make, MAX_NESTING_DEPTH, step);
-        let (_semaphore, slot) = slot();
         let started = Instant::now();
-        // Any answer is fine here: the test is that the thread answers.
-        let _ = run_limited(lib_rs(&deep), emit_files, slot, EMITTER_TIME_LIMIT).await;
+        let thread = std::thread::Builder::new()
+            .stack_size(EMITTER_STACK_BYTES / 8)
+            .spawn(move || {
+                // An IDL or a refusal are both fine: the test is that the thread answers.
+                let _ = emit_files(&lib_rs(&deep));
+            })
+            .unwrap();
+        assert!(thread.join().is_ok(), "{name} panicked");
         assert!(
             started.elapsed() < EMITTER_TIME_LIMIT,
             "{name} took too long"
@@ -662,7 +765,7 @@ async fn input_far_past_the_depth_limit_is_refused_before_the_parser() {
     );
     assert!(tokens::read(&source).is_err());
     let (_semaphore, slot) = slot();
-    assert_eq!(for_build(true, &lib_rs(&source), slot).await, None);
+    assert!(for_build(true, &lib_rs(&source), slot).await.is_none());
 }
 
 #[tokio::test]
@@ -676,7 +779,7 @@ async fn a_flat_file_at_the_size_cap_answers_in_time() {
     let (_semaphore, slot) = slot();
     let started = Instant::now();
     assert_eq!(
-        for_build(true, &lib_rs(&source), slot).await,
+        value(for_build(true, &lib_rs(&source), slot).await),
         Some(expected("first_program"))
     );
     assert!(started.elapsed() < EMITTER_TIME_LIMIT);
@@ -691,9 +794,13 @@ async fn a_generic_accounts_struct_gets_null() {
         "pub struct Ping<'info, T: AccountSerialize + AccountDeserialize + Owner + Clone> {\n    pub signer: Signer<'info>,\n    pub data: Account<'info, T>,",
     );
     assert!(source.contains("Account<'info, T>"));
-    assert!(emit_json(&source).is_err());
+    let e = emit_json(&source).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("generic accounts struct `Ping`"),
+        "{e:#}"
+    );
     let (_semaphore, slot) = slot();
-    assert_eq!(for_build(true, &lib_rs(&source), slot).await, None);
+    assert!(for_build(true, &lib_rs(&source), slot).await.is_none());
 }
 
 #[test]
@@ -701,13 +808,27 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
     let base = program("", "", "");
     emit_json(&base).expect("the base program has an IDL");
     let data = "#[account]\npub struct Data { pub x: u8 }";
-    let cases = [
-        ("macro_rules!", program("", "", "macro_rules! m { () => {}; }")),
-        ("declare_program!", program("", "", "declare_program!(other);")),
-        ("other item macro", program("", "", "m!(x);")),
+    let big = "#[account(zero_copy)]\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct Big { pub x: u64 }";
+    let cases = vec![
+        (
+            "macro_rules!",
+            program("", "", "macro_rules! m { () => {}; }"),
+            "item macro `macro_rules!`",
+        ),
+        (
+            "declare_program!",
+            program("", "", "declare_program!(other);"),
+            "item macro `declare_program!`",
+        ),
+        (
+            "other item macro",
+            program("", "", "m!(x);"),
+            "item macro `m!`",
+        ),
         (
             "cfg",
             program("", "", "#[cfg(feature = \"x\")]\npub const A: u8 = 1;"),
+            "`cfg` and `cfg_attr` attributes",
         ),
         (
             "cfg_attr on a field",
@@ -716,8 +837,13 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    #[cfg_attr(feature = \"x\", account(mut))]\n    pub other: Signer<'info>,",
                 "",
             ),
+            "`cfg` and `cfg_attr` attributes",
         ),
-        ("module in another file", program("", "", "mod state;")),
+        (
+            "module in another file",
+            program("", "", "mod state;"),
+            "/src/state.rs is not in the request",
+        ),
         (
             "zero-copy account",
             program(
@@ -725,6 +851,21 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub big: AccountLoader<'info, Big>,",
                 "#[account(zero_copy)]\npub struct Big { pub x: u64 }",
             ),
+            "account `big`: this account type is not supported",
+        ),
+        (
+            "zero-copy account struct as an argument type",
+            program(", b: Big", "", big),
+            "zero-copy on `Big` are not supported",
+        ),
+        (
+            "zero-copy account struct as a field type",
+            program(
+                ", w: Wrap",
+                "",
+                &format!("#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct Wrap {{ pub big: Big }}\n{big}"),
+            ),
+            "zero-copy on `Big` are not supported",
         ),
         (
             "repr",
@@ -733,6 +874,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "#[repr(C)]\n#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct P { pub x: u8 }",
             ),
+            "`repr` and zero-copy on `P`",
         ),
         (
             "discriminator from a const",
@@ -741,6 +883,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub data: Account<'info, Data>,",
                 "pub const DISC: [u8; 1] = [1];\n#[account(discriminator = DISC)]\npub struct Data { pub x: u8 }",
             ),
+            "a discriminator that is not a literal",
         ),
         (
             "account namespace",
@@ -749,8 +892,13 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub data: Account<'info, Data>,",
                 "#[account(\"ns\")]\npub struct Data { pub x: u8 }",
             ),
+            "an account namespace is not supported",
         ),
-        ("type from another crate", program(", t: UnixTimestamp", "", "")),
+        (
+            "type from another crate",
+            program(", t: UnixTimestamp", "", ""),
+            "type `UnixTimestamp` is not defined in the crate",
+        ),
         (
             "type behind a path",
             program(
@@ -758,12 +906,22 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct Config { pub x: u8 }",
             ),
+            "a type path with more than one segment",
         ),
-        ("tuple", program(", t: (u8, u8)", "", "")),
-        ("reference", program(", t: &u8", "", "")),
+        (
+            "tuple",
+            program(", t: (u8, u8)", "", ""),
+            "a type kind is not supported",
+        ),
+        (
+            "reference",
+            program(", t: &u8", "", ""),
+            "a type kind is not supported",
+        ),
         (
             "array length from a const",
             program(", a: [u8; N]", "", "pub const N: usize = 2;"),
+            "an array length that is not a literal",
         ),
         (
             "type with no AnchorSerialize",
@@ -772,6 +930,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "#[derive(AnchorDeserialize)]\npub struct Config { pub x: u8 }",
             ),
+            "type `Config` does not derive `AnchorSerialize`",
         ),
         (
             "generic type",
@@ -780,10 +939,30 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct Wrap<T> { pub x: T }",
             ),
+            "generic arguments on `Wrap`",
         ),
         (
             "generic type alias",
             program(", a: Pair<u8>", "", "pub type Pair<T> = [T; 2];"),
+            "generic type alias `Pair`",
+        ),
+        (
+            "crate type with the name of a prelude item",
+            program(
+                ", s: Source",
+                "",
+                "#[derive(AnchorSerialize, AnchorDeserialize)]\npub struct Source { pub x: u8 }",
+            ),
+            "`Source` is the name of an `anchor_lang::prelude` item",
+        ),
+        (
+            "crate account with the name of a prelude item",
+            program(
+                "",
+                "    pub data: Account<'info, Rent>,",
+                "#[account]\npub struct Rent { pub x: u8 }",
+            ),
+            "`Rent` is the name of an `anchor_lang::prelude` item",
         ),
         (
             "program other than System",
@@ -792,6 +971,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub other: Program<'info, Other>,",
                 "#[derive(Clone)]\npub struct Other;\nimpl Id for Other { fn id() -> Pubkey { Pubkey::default() } }",
             ),
+            "the id of program `Other` needs evaluation",
         ),
         (
             "System defined in the file",
@@ -800,6 +980,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub system_program: Program<'info, System>,",
                 "#[derive(Clone)]\npub struct System;",
             ),
+            "`System` may not be Anchor's",
         ),
         (
             "System behind a glob import from another crate",
@@ -808,6 +989,115 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub system_program: Program<'info, System>,",
                 "use borsh::*;",
             ),
+            "glob import `borsh::*` is not supported",
+        ),
+        (
+            "System imported from anchor_lang::system_program",
+            program(
+                "",
+                "    pub system_program: Program<'info, System>,",
+                "use anchor_lang::system_program::System;",
+            ),
+            "import of `System` from `anchor_lang::system_program` is not supported",
+        ),
+        (
+            "use .. as that names an account type",
+            program(
+                "",
+                "    pub data: Account<'info, Counter>,",
+                "mod real { use super::*; #[account] pub struct Real { pub a: u64 } }\nmod decoy { use super::*; #[account] pub struct Counter { pub b: bool, pub c: u8 } }\nuse real::Real as Counter;",
+            ),
+            "`use Real as Counter` is not supported",
+        ),
+        (
+            "use .. as that names a const seed",
+            program(
+                "",
+                "    /// CHECK: test\n    #[account(seeds = [SEED], bump)]\n    pub pda: UncheckedAccount<'info>,",
+                "mod a { pub const SEED: &[u8] = b\"fake\"; }\nmod b { pub const REAL: &[u8] = b\"real\"; }\nuse b::REAL as SEED;",
+            ),
+            "`use REAL as SEED` is not supported",
+        ),
+        (
+            "use .. as of a prelude item",
+            program("", "", "use anchor_lang::prelude::Signer as S;"),
+            "`use Signer as S` is not supported",
+        ),
+        (
+            "ID imported from anchor_lang in a module",
+            ping_in_module("use anchor_lang::system_program::ID;"),
+            "import of `ID` from `anchor_lang::system_program` is not supported",
+        ),
+        (
+            "glob import from anchor_lang in a module",
+            ping_in_module("use anchor_lang::system_program::*;"),
+            "glob import `anchor_lang::system_program::*` is not supported",
+        ),
+        (
+            "glob import from anchor_lang other than the prelude",
+            program("", "", "use anchor_lang::*;"),
+            "glob import `anchor_lang::*` is not supported",
+        ),
+        (
+            "glob import with a leading ::",
+            program("", "", "pub mod m {}\nuse ::m::*;"),
+            "glob import `m::*` is not supported",
+        ),
+        (
+            "import of a crate item name from another crate",
+            program(
+                "",
+                "    pub data: Account<'info, Data>,",
+                &format!("{data}\npub mod m {{ use borsh::Data; }}"),
+            ),
+            "import of `Data` from `borsh` is not supported",
+        ),
+        (
+            "extern crate",
+            program("", "", "extern crate borsh as anchor;"),
+            "`extern crate borsh` is not supported",
+        ),
+        (
+            "const seed with the name of a function",
+            program(
+                "",
+                "    /// CHECK: test\n    #[account(seeds = [SEED], bump)]\n    pub pda: UncheckedAccount<'info>,",
+                "pub const SEED: &[u8] = b\"s\";\npub mod m { #[allow(non_snake_case)] pub fn SEED() {} }",
+            ),
+            "`SEED` is the name of a const and of a function",
+        ),
+        (
+            "raw identifier in an item name",
+            program(
+                "",
+                "    pub data: Account<'info, Counter>,",
+                "#[account]\npub struct r#Counter { pub n: u8 }",
+            ),
+            "raw identifiers",
+        ),
+        (
+            "raw identifier in a field type",
+            program(
+                "",
+                "    pub data: Account<'info, r#Counter>,",
+                "#[account]\npub struct Counter { pub n: u8 }",
+            ),
+            "raw identifiers",
+        ),
+        (
+            "raw identifier in a module name",
+            program("", "", "pub mod r#type {}"),
+            "raw identifiers",
+        ),
+        (
+            "UncheckedAccount with no CHECK doc",
+            program("", "    pub other: UncheckedAccount<'info>,", ""),
+            "field `other` of `Ping` has no `/// CHECK:` doc",
+        ),
+        (
+            "AccountInfo with no CHECK doc",
+            program("", "    /// Any account.\n    pub other: AccountInfo<'info>,", ""),
+            "field `other` of `Ping` has no `/// CHECK:` doc",
         ),
         (
             "address that needs evaluation",
@@ -816,6 +1106,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    /// CHECK: test\n    #[account(address = Pubkey::default())]\n    pub other: UncheckedAccount<'info>,",
                 "",
             ),
+            "account `other`: `address` needs evaluation",
         ),
         (
             "address const that is not pubkey!",
@@ -824,22 +1115,26 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    /// CHECK: test\n    #[account(address = OTHER)]\n    pub other: UncheckedAccount<'info>,",
                 "pub const OTHER: Pubkey = Pubkey::new_from_array([0; 32]);",
             ),
+            "account `other`: `address` needs evaluation",
         ),
         (
             "account type from another crate",
             program("", "    pub data: Account<'info, Mint>,", ""),
+            "`Mint` is not an `#[account]` of the crate",
         ),
         (
             "LazyAccount",
             program("", "    pub data: LazyAccount<'info, Data>,", data),
+            "account `data`: this account type is not supported",
         ),
         (
             "associated-token constraint",
             program(
                 "",
-                "    #[account(associated_token::mint = signer, associated_token::authority = signer)]\n    pub ata: UncheckedAccount<'info>,",
+                "    /// CHECK: test\n    #[account(associated_token::mint = signer, associated_token::authority = signer)]\n    pub ata: UncheckedAccount<'info>,",
                 "",
             ),
+            "associated-token constraints are not supported",
         ),
         (
             "event_cpi",
@@ -847,6 +1142,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "#[derive(Accounts)]\npub struct Ping",
                 "#[event_cpi]\n#[derive(Accounts)]\npub struct Ping",
             ),
+            "`#[event_cpi]` on `Ping`",
         ),
         (
             "two items with one name",
@@ -855,6 +1151,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "pub mod a { pub const X: u8 = 1; }\npub mod b { pub const X: u8 = 2; }",
             ),
+            "two items are named `X`",
         ),
         (
             "two error enums",
@@ -863,10 +1160,12 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "#[error_code]\npub enum A { X }\n#[error_code]\npub enum B { Y }",
             ),
+            "more than one `#[error_code]` enum",
         ),
         (
             "no declare_id!",
             base.replace("declare_id!(\"11111111111111111111111111111111\");", ""),
+            "no `declare_id!`",
         ),
         (
             "declare_id! in a module",
@@ -875,15 +1174,18 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "pub mod m { declare_id!(\"11111111111111111111111111111111\"); }",
             ),
+            "`declare_id!` must appear once",
         ),
         (
             "declare_id! that is not an address",
             base.replace("11111111111111111111111111111111", "not-an-address"),
+            "`not-an-address` is not base58",
         ),
         // `anchor idl build` writes these two as `ping` and `Full` (checked with one run).
         (
             "doc line that is a path",
             base.replace("    pub fn ping(", "    /// p::ping\n    pub fn ping("),
+            "a doc line or error message is a path",
         ),
         (
             "error message that is a path",
@@ -892,6 +1194,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "",
                 "#[error_code]\npub enum E {\n    #[msg(\"state::Full\")]\n    Full,\n}",
             ),
+            "a doc line or error message is a path",
         ),
         // `anchor idl build` refuses these discriminators (checked with one run for the
         // first case). The program builds.
@@ -905,6 +1208,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub fn ping(",
                 "    #[instruction(discriminator = [1, 2])]\n    pub fn ping(",
             ),
+            "the discriminators of instructions",
         ),
         (
             "empty instruction discriminator",
@@ -912,6 +1216,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub fn ping(",
                 "    #[instruction(discriminator = [])]\n    pub fn ping(",
             ),
+            "instruction `ping` has an empty discriminator",
         ),
         (
             "account discriminator of zeros only",
@@ -920,6 +1225,7 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub data: Account<'info, Data>,",
                 "#[account(discriminator = [0, 0])]\npub struct Data { pub x: u8 }",
             ),
+            "account `Data` has a discriminator of zeros only",
         ),
         (
             "account discriminator the zero constraint can take for another",
@@ -928,12 +1234,10 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
                 "    pub data: Account<'info, Data>,\n    pub other: Account<'info, Other>,",
                 "#[account(discriminator = [0, 1])]\npub struct Data { pub x: u8 }\n#[account(discriminator = [2])]\npub struct Other { pub x: u8 }",
             ),
+            "the `zero` constraint can take account",
         ),
     ];
-    for (name, source) in cases {
-        assert_ne!(source, base, "{name}: the case changes nothing");
-        assert!(emit_json(&source).is_err(), "{name} should give no IDL");
-    }
+    assert_no_idl(&base, cases, |source| emit_json(source));
 }
 
 #[test]
@@ -969,11 +1273,39 @@ fn common_program_forms_still_get_an_idl() {
             ),
         ),
         (
-            "System imported from anchor_lang",
+            "System imported from the prelude",
             program(
                 "",
                 "    pub system_program: Program<'info, System>,",
-                "use anchor_lang::system_program::System;",
+                "use anchor_lang::prelude::System;",
+            ),
+        ),
+        (
+            "imports for a system program CPI",
+            program(
+                "",
+                "    pub system_program: Program<'info, System>,",
+                "use anchor_lang::system_program;\nuse anchor_lang::system_program::{transfer, Transfer};",
+            ),
+        ),
+        (
+            "error enum named ErrorCode",
+            program("", "", "#[error_code]\npub enum ErrorCode {\n    #[msg(\"Too big\")]\n    TooBig,\n}"),
+        ),
+        (
+            "AccountInfo and UncheckedAccount with a CHECK doc",
+            program(
+                "",
+                "    /// CHECK: any account\n    pub a: AccountInfo<'info>,\n    /// CHECK: any account\n    pub b: UncheckedAccount<'info>,",
+                "",
+            ),
+        ),
+        (
+            "import of a type from a crate module",
+            program(
+                ", c: Config",
+                "",
+                "pub mod state {\n    use super::*;\n    #[derive(AnchorSerialize, AnchorDeserialize)]\n    pub struct Config { pub x: u8 }\n}\nuse crate::state::Config;",
             ),
         ),
         (
@@ -1000,16 +1332,304 @@ fn common_program_forms_still_get_an_idl() {
     }
 }
 
+/// `ID` in a module that imports the crate root reads `declare_id!`.
+#[test]
+fn id_in_a_module_is_the_program_id() {
+    let idl = emit_json(&ping_in_module("")).unwrap();
+    assert_eq!(
+        idl["instructions"][0]["accounts"][1]["address"],
+        "Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS"
+    );
+}
+
+// --- Output bounds ---
+
+/// A program whose `Ping` holds a chain of `composites` nested composite structs:
+/// `Ping { n: C1 }`, `C1 { n: C2 }`, .., and the last one holds a signer.
+fn composite_chain(composites: usize) -> String {
+    let mut items = String::new();
+    for i in 1..composites {
+        items.push_str(&format!(
+            "#[derive(Accounts)]\npub struct C{i}<'info> {{ pub n: C{}<'info> }}\n",
+            i + 1
+        ));
+    }
+    items.push_str(&format!(
+        "#[derive(Accounts)]\npub struct C{composites}<'info> {{ pub s: Signer<'info> }}\n"
+    ));
+    program("", "    pub n: C1<'info>,", &items)
+}
+
+#[test]
+fn composite_nesting_at_the_bound_gets_an_idl_and_one_more_level_does_not() {
+    let idl = emit_json(&composite_chain(MAX_COMPOSITE_DEPTH)).unwrap();
+    let mut item = &idl["instructions"][0]["accounts"][1];
+    for _ in 1..MAX_COMPOSITE_DEPTH {
+        item = &item["accounts"][0];
+    }
+    assert_eq!(item["accounts"][0]["name"], "s");
+    let e = emit_json(&composite_chain(MAX_COMPOSITE_DEPTH + 1)).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("composite accounts nest more than 16 levels deep"),
+        "{e:#}"
+    );
+}
+
+/// A program whose `ping` has `1 + extra` signers in `Ping` and 63 uses of a composite
+/// struct with 64 signers: `MAX_ACCOUNT_ITEMS + extra` account items.
+fn program_with_items(extra: usize) -> String {
+    let mut accounts = String::new();
+    for i in 0..63 {
+        accounts.push_str(&format!("    pub c{i}: Inner<'info>,\n"));
+    }
+    for i in 0..extra {
+        accounts.push_str(&format!("    pub extra{i}: Signer<'info>,\n"));
+    }
+    let signers: String = (0..64)
+        .map(|i| format!("    pub s{i}: Signer<'info>,\n"))
+        .collect();
+    let inner = format!("#[derive(Accounts)]\npub struct Inner<'info> {{\n{signers}}}");
+    program("", &accounts, &inner)
+}
+
+#[test]
+fn account_items_at_the_bound_get_an_idl_and_one_more_does_not() {
+    assert_eq!(MAX_ACCOUNT_ITEMS, 1 + 63 + 63 * 64);
+    assert!(emit_json(&program_with_items(0)).is_ok());
+    let e = emit_json(&program_with_items(1)).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("the IDL has more than 4096 account items"),
+        "{e:#}"
+    );
+}
+
+#[test]
+fn types_at_the_step_bound_get_an_idl_and_one_more_step_does_not() {
+    fn nest(open: &str, close: &str, steps: usize) -> String {
+        format!("{}u8{}", open.repeat(steps), close.repeat(steps))
+    }
+    /// `type A{steps} = A{steps - 1}`, .., `type A1 = u8`, and an argument of type
+    /// `A{steps}`: one step per alias.
+    fn alias_chain(steps: usize) -> String {
+        let aliases: String = (2..=steps)
+            .map(|i| format!("pub type A{i} = A{};\n", i - 1))
+            .collect();
+        program(
+            &format!(", a: A{steps}"),
+            "",
+            &format!("pub type A1 = u8;\n{aliases}"),
+        )
+    }
+    type Make = fn(usize) -> String;
+    let shapes: [(&str, Make); 4] = [
+        ("Option", |n| {
+            program(&format!(", a: {}", nest("Option<", ">", n)), "", "")
+        }),
+        ("Box", |n| {
+            program(&format!(", a: {}", nest("Box<", ">", n)), "", "")
+        }),
+        ("array", |n| {
+            program(&format!(", a: {}", nest("[", "; 1]", n)), "", "")
+        }),
+        ("alias", alias_chain),
+    ];
+    for (name, make) in shapes {
+        // Arrays nest two JSON levels per step: the deepest IDL JSON the bounds allow.
+        if let Err(e) = emit_json(&make(MAX_TYPE_DEPTH)) {
+            panic!("{name} at the bound should give an IDL: {e:#}");
+        }
+        match emit_json(&make(MAX_TYPE_DEPTH + 1)) {
+            Ok(_) => panic!("{name} past the bound should give no IDL"),
+            Err(e) => assert!(
+                format!("{e:#}").contains("a type has more than 32 steps"),
+                "{name}: {e:#}"
+            ),
+        }
+    }
+}
+
+/// A program whose IDL repeats a doc of `doc` bytes 64 times, through 64 uses of one
+/// composite struct, and has an instruction doc of `extra` bytes. Each byte of `doc`
+/// adds 64 bytes to the IDL, and each byte of `extra` adds one.
+fn program_with_docs(doc: usize, extra: usize) -> String {
+    let uses: String = (0..64)
+        .map(|i| format!("    pub c{i}: Inner<'info>,\n"))
+        .collect();
+    let inner = format!(
+        "#[derive(Accounts)]\npub struct Inner<'info> {{\n    /// {}\n    pub s: Signer<'info>,\n}}",
+        "x".repeat(doc)
+    );
+    program("", &uses, &inner).replace(
+        "    pub fn ping(",
+        &format!("    /// {}\n    pub fn ping(", "y".repeat(extra)),
+    )
+}
+
+#[test]
+fn an_idl_at_the_size_bound_gets_through_and_one_byte_more_does_not() {
+    let size = |doc, extra| {
+        emit_files(&lib_rs(&program_with_docs(doc, extra)))
+            .unwrap()
+            .get()
+            .len()
+    };
+    let gap = MAX_IDL_BYTES - size(1, 1);
+    let (doc, extra) = (1 + gap / 64, 1 + gap % 64);
+    assert_eq!(size(doc, extra), MAX_IDL_BYTES);
+    let source = program_with_docs(doc, extra + 1);
+    // The source is within the size caps of a build request.
+    assert!(source.len() < crate::build::MAX_FILE_SIZE);
+    let e = emit_json(&source).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("the IDL is larger than 1048576 bytes"),
+        "{e:#}"
+    );
+}
+
+#[test]
+fn repeated_docs_stop_at_the_size_bound_early() {
+    // Four levels of 8 uses repeat one 16 KB doc 4096 times: a 64 MB IDL.
+    let mut items = format!(
+        "#[derive(Accounts)]\npub struct L0<'info> {{\n    /// {}\n    pub s: Signer<'info>,\n}}\n",
+        "x".repeat(16 * 1024)
+    );
+    for level in 1..=4 {
+        let uses: String = (0..8)
+            .map(|i| format!("    pub u{i}: L{}<'info>,\n", level - 1))
+            .collect();
+        items.push_str(&format!(
+            "#[derive(Accounts)]\npub struct L{level}<'info> {{\n{uses}}}\n"
+        ));
+    }
+    let source = program("", "    pub top: L4<'info>,", &items);
+    assert!(source.len() < crate::build::MAX_FILE_SIZE);
+    let started = Instant::now();
+    let e = emit_json(&source).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(format!("{e:#}").contains("the IDL is larger than"), "{e:#}");
+}
+
+/// Each level of composite structs uses the next level twice, so the IDL doubles at
+/// each level. 17 levels are 1.7 KB of source for a 20.7 MB IDL.
+fn composite_tree(levels: usize) -> String {
+    let mut items = String::new();
+    for i in 0..levels {
+        items.push_str(&format!(
+            "#[derive(Accounts)]\npub struct C{i}<'info> {{ pub a: C{n}<'info>, pub b: C{n}<'info> }}\n",
+            n = i + 1
+        ));
+    }
+    items.push_str(&format!(
+        "#[derive(Accounts)]\npub struct C{levels}<'info> {{ pub s: Signer<'info> }}\n"
+    ));
+    program("", "    pub a: C0<'info>,\n    pub b: C0<'info>,", &items)
+}
+
+#[test]
+fn a_composite_tree_stops_early() {
+    for (levels, reason) in [
+        (17, "composite accounts nest more than"),
+        // The deepest tree within MAX_COMPOSITE_DEPTH: 65536 signers.
+        (
+            MAX_COMPOSITE_DEPTH - 1,
+            "the IDL has more than 4096 account items",
+        ),
+    ] {
+        let source = composite_tree(levels);
+        let started = Instant::now();
+        let e = emit_json(&source).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{levels} levels took {:?}",
+            started.elapsed()
+        );
+        assert!(format!("{e:#}").contains(reason), "{levels} levels: {e:#}");
+    }
+}
+
+/// The crate root and 4 module files, each near the file size cap, filled with one
+/// long chain of `shape(i)` items. `last` ends the chain. Gives the files and the
+/// length of the chain.
+fn chain_over_five_files(
+    root: &str,
+    shape: fn(usize) -> String,
+    last: fn(usize) -> String,
+) -> (Files, usize) {
+    let mut lib = root.to_owned();
+    for m in 0..4 {
+        lib.push_str(&format!("mod m{m};\npub use m{m}::*;\n"));
+    }
+    let mut i = 0;
+    let mut modules = vec![];
+    for m in 0..4 {
+        let mut file = String::from("use super::*;\n");
+        while file.len() + 100 < crate::build::MAX_FILE_SIZE {
+            file.push_str(&shape(i));
+            i += 1;
+        }
+        modules.push([format!("/src/m{m}.rs"), file]);
+    }
+    while lib.len() + 200 < crate::build::MAX_FILE_SIZE {
+        lib.push_str(&shape(i));
+        i += 1;
+    }
+    lib.push_str(&last(i));
+    let mut files = vec![["/src/lib.rs".to_owned(), lib]];
+    files.extend(modules);
+    (files, i)
+}
+
+#[tokio::test]
+async fn a_composite_chain_over_five_files_gets_null() {
+    let root = program("", "    pub n: C0<'info>,", "");
+    let (files, levels) = chain_over_five_files(
+        &root,
+        |i| {
+            format!(
+                "#[derive(Accounts)]pub struct C{i}<'info>{{pub n:C{}<'info>}}\n",
+                i + 1
+            )
+        },
+        |i| format!("#[derive(Accounts)]pub struct C{i}<'info>{{pub s:Signer<'info>}}\n"),
+    );
+    assert!(levels > 7000, "{levels}");
+    let e = emit_files(&files).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("composite accounts nest more than"),
+        "{e:#}"
+    );
+    let (_semaphore, slot) = slot();
+    assert!(for_build(true, &files, slot).await.is_none());
+}
+
+#[tokio::test]
+async fn an_alias_chain_over_five_files_gets_null() {
+    let root = program(", a: A0", "", "");
+    let (files, steps) = chain_over_five_files(
+        &root,
+        |i| format!("pub type A{i}=Option<A{}>;\n", i + 1),
+        |i| format!("pub type A{i}=u8;\n"),
+    );
+    assert!(steps > 8000, "{steps}");
+    let e = emit_files(&files).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("a type has more than 32 steps"),
+        "{e:#}"
+    );
+    let (_semaphore, slot) = slot();
+    assert!(for_build(true, &files, slot).await.is_none());
+}
+
 // --- Panics and the time limit ---
 
 #[tokio::test]
 async fn a_panic_in_the_emitter_gives_null_and_frees_the_slot() {
     let (semaphore, slot) = slot();
-    let panics = |_: &Files| -> Result<Value> { panic!("test panic in the emitter thread") };
-    assert_eq!(
-        run_limited(Files::new(), panics, slot, EMITTER_TIME_LIMIT).await,
-        None
-    );
+    let panics =
+        |_: &Files| -> Result<Box<RawValue>> { panic!("test panic in the emitter thread") };
+    assert!(run_limited(Files::new(), panics, slot, EMITTER_TIME_LIMIT)
+        .await
+        .is_none());
     assert_eq!(semaphore.available_permits(), 1);
 }
 
@@ -1024,20 +1644,21 @@ async fn a_panic_inside_anchor_syn_gives_null() {
                   pub mod p {\n    pub fn helper() {}\n}\n";
     assert!(std::panic::catch_unwind(|| emit_json(source)).is_err());
     let (_semaphore, slot) = slot();
-    assert_eq!(for_build(true, &lib_rs(source), slot).await, None);
+    assert!(for_build(true, &lib_rs(source), slot).await.is_none());
 }
 
 #[tokio::test]
 async fn an_emitter_past_the_time_limit_gives_null_and_holds_the_slot() {
     let (semaphore, slot) = slot();
-    let slow = |_: &Files| -> Result<Value> {
+    let slow = |_: &Files| -> Result<Box<RawValue>> {
         std::thread::sleep(Duration::from_millis(500));
-        Ok(json!({}))
+        Ok(RawValue::from_string("{}".into())?)
     };
     let started = Instant::now();
-    assert_eq!(
-        run_limited(Files::new(), slow, slot, Duration::from_millis(50)).await,
-        None
+    assert!(
+        run_limited(Files::new(), slow, slot, Duration::from_millis(50))
+            .await
+            .is_none()
     );
     assert!(started.elapsed() < Duration::from_millis(500));
     // The thread runs on and still holds the build's slot.
@@ -1103,4 +1724,22 @@ fn anchor_syn_moves_with_the_template_anchor_lang() {
         .unwrap()
         .trim_end_matches('"');
     assert_eq!(package_version, emitter::PROGRAM_VERSION);
+
+    // A path that starts with a dependency of the template names another crate.
+    let dependencies = template
+        .split("[dependencies]")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .take_while(|l| !l.starts_with('['))
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once(" = ").map(|(name, _)| name.replace('-', "_")))
+        .collect::<Vec<_>>();
+    assert!(!dependencies.is_empty());
+    for name in dependencies {
+        assert!(
+            emitter::EXTERN_CRATES.contains(&name.as_str()),
+            "{name} is not in EXTERN_CRATES"
+        );
+    }
 }

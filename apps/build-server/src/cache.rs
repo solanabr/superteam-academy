@@ -15,7 +15,8 @@ pub struct CachedBuild {
     pub success: bool,
     pub stderr: String,
     pub diagnostics: Vec<Diagnostic>,
-    pub idl: Option<serde_json::Value>,
+    /// The IDL as JSON text, as `BuildResult::idl` has it.
+    pub idl: Option<Box<serde_json::value::RawValue>>,
     #[serde(skip)]
     pub created_at: Instant,
 }
