@@ -1012,6 +1012,7 @@ export function ChallengeRunner({
   onSubmit,
   isComplete,
   isJudging,
+  readOnly = false,
   xpReward,
   runButtonRef,
   className,
@@ -1047,6 +1048,8 @@ export function ChallengeRunner({
     // Guarded here as well as on the button, so a programmatic click (the
     // attempt-gate nudge focuses this ref) can't re-enter either.
     if (isComplete) return;
+    // A course preview is read-only: nothing in it runs, builds or submits.
+    if (readOnly) return;
     const code = getCode();
     const startedAtReset = resetCountRef.current;
     // A Reset during the run: its result is about code that is gone, so the
@@ -1139,11 +1142,17 @@ export function ChallengeRunner({
     onRunEnd,
     onServiceFailure,
     isComplete,
+    readOnly,
     t,
   ]);
 
   const showSubmit =
-    allPassed && !isComplete && !isJudging && (!isDeployable || deployComplete);
+    allPassed &&
+    !isComplete &&
+    !isJudging &&
+    !readOnly &&
+    (!isDeployable || deployComplete);
+  const locked = isComplete || readOnly;
 
   return (
     <div className={cn("flex items-center gap-2", className)}>
@@ -1155,11 +1164,17 @@ export function ChallengeRunner({
         // its focus-visible ring and stays reachable, and the reason is
         // announced instead of the control silently vanishing from the tab
         // order (WCAG 4.1.2).
-        aria-disabled={isRunning || isComplete || undefined}
-        title={isComplete ? t("challengeLocked") : undefined}
+        aria-disabled={isRunning || locked || undefined}
+        title={
+          readOnly
+            ? t("previewReadOnly")
+            : isComplete
+              ? t("challengeLocked")
+              : undefined
+        }
         size="sm"
         variant={showSubmit ? "pushOutline" : "push"}
-        className={cn("gap-1.5", isComplete && "cursor-not-allowed opacity-50")}
+        className={cn("gap-1.5", locked && "cursor-not-allowed opacity-50")}
       >
         {isRunning ? (
           <CircleNotch
@@ -1194,6 +1209,12 @@ export function ChallengeRunner({
       {isComplete && (
         <span className="whitespace-nowrap text-sm font-medium text-success">
           {t("lessonComplete")}
+        </span>
+      )}
+
+      {readOnly && (
+        <span className="text-sm text-muted-foreground">
+          {t("previewReadOnly")}
         </span>
       )}
     </div>

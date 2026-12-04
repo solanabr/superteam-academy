@@ -117,6 +117,7 @@ export function ChallengeInterface({
   onEnroll,
   onComplete,
   aiSuppressed = false,
+  readOnly = false,
   capstoneAiOff = false,
   className,
 }: ChallengeInterfaceProps) {
@@ -622,6 +623,8 @@ export function ChallengeInterface({
     // Every Submit path (the toolbar, the deploy card's request) waits for the
     // run in flight: its result may change what is submitted.
     if (challengeState.status === "running") return;
+    // A course preview is read-only: nothing is submitted from it.
+    if (readOnly) return;
     const submittedCode = readCode();
     if (codePart) submittedCodeRef.current = submittedCode;
     const stashProof = () =>
@@ -655,6 +658,7 @@ export function ChallengeInterface({
     lessonId,
     blockKey,
     readCode,
+    readOnly,
   ]);
 
   // A deployable lesson's Submit also lives on the deploy success card, next to
@@ -1000,6 +1004,7 @@ export function ChallengeInterface({
                   onSubmit={handleSubmit}
                   isComplete={isComplete}
                   isJudging={verdict === "judging"}
+                  readOnly={readOnly}
                   xpReward={xpReward}
                 />
               </div>

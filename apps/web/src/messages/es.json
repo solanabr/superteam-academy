@@ -290,6 +290,7 @@
     "markComplete": "Marcar como Completada",
     "lessonComplete": "¡Lección Completada!",
     "challengeLocked": "Desafío completado. El código está bloqueado.",
+    "previewReadOnly": "La vista previa del curso es de solo lectura. El código no se ejecuta aquí.",
     "codePartLabel": "Parte {number} de {total}",
     "codePartSaved": "Guardado. Envía la parte {parts} para completar esta lección.",
     "codePartGoTo": "Ir a la parte {number}",

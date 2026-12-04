@@ -290,6 +290,7 @@
     "markComplete": "Marcar como Concluída",
     "lessonComplete": "Aula Concluída!",
     "challengeLocked": "Desafio concluído. O código está bloqueado.",
+    "previewReadOnly": "A prévia do curso é somente leitura. O código não roda aqui.",
     "codePartLabel": "Parte {number} de {total}",
     "codePartSaved": "Salvo. Envie a parte {parts} para concluir esta lição.",
     "codePartGoTo": "Ir para a parte {number}",

@@ -78,6 +78,7 @@ export function CodeBlock({ block, ctx }: BlockRenderProps) {
           onEnroll={ctx.onEnroll}
           aiSuppressed={ctx.aiSuppressed}
           capstoneAiOff={ctx.capstoneAiOff}
+          readOnly={ctx.readOnly}
           className="h-full"
         />
       </div>

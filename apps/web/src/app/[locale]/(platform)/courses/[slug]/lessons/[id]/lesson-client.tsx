@@ -728,6 +728,7 @@ export function LessonPageClient({
       videoEmbeds,
       userId,
       authPending: authLoading,
+      readOnly,
     }),
     [
       lesson,
@@ -752,6 +753,7 @@ export function LessonPageClient({
       videoEmbeds,
       userId,
       authLoading,
+      readOnly,
     ]
   );
 
