@@ -1010,7 +1010,7 @@
     },
     "paused": {
       "fundingTitle": "O financiamento da carteira está pausado",
-      "fundingBody": "Você não precisa de SOL nesta lição por enquanto. O deploy direto pela lição volta em breve.",
+      "fundingBody": "Você não precisa de SOL nesta lição por enquanto.",
       "deployTitle": "O deploy pela lição volta em breve",
       "deployBody": "Você ainda pode concluir esta lição com os outros passos desta página.",
       "explorerTitle": "O envio de transações pela lição volta em breve",
