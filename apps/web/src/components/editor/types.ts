@@ -58,6 +58,11 @@ export interface CodeEditorProps {
   onChange?: (code: string) => void;
   readOnly?: boolean;
   /**
+   * False in a course preview: the editor opens no draft and saves none.
+   * Defaults to true.
+   */
+  keepDraft?: boolean;
+  /**
    * Separates this editor's autosave from the lesson's other editors. Set only
    * when a lesson has several code blocks.
    */

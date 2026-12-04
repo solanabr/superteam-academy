@@ -5,6 +5,10 @@ import { createRef } from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { TestCase } from "@superteam-lms/types";
+import {
+  CHALLENGE_PROOF_EVENT,
+  LESSON_COMPLETE_EVENT,
+} from "@/lib/lessons/lesson-events";
 import messages from "@/messages/en.json";
 import { ChallengeInterface } from "../challenge-interface";
 import { ChallengeRunner } from "../challenge-runner";
@@ -175,7 +179,7 @@ describe("ChallengeRunner in a lesson", () => {
 });
 
 describe("ChallengeInterface in a course preview", () => {
-  function renderInterface(readOnly: boolean) {
+  function renderInterface(readOnly: boolean, isDeployable = false) {
     return render(
       <NextIntlClientProvider locale="en" messages={messages}>
         <ChallengeInterface
@@ -189,6 +193,7 @@ describe("ChallengeInterface in a course preview", () => {
           solution={CODE}
           xpReward={20}
           isAlreadyCompleted={false}
+          isDeployable={isDeployable}
           readOnly={readOnly}
         />
       </NextIntlClientProvider>
@@ -210,5 +215,34 @@ describe("ChallengeInterface in a course preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run Code" }));
 
     await waitFor(() => expect(h.workers).toBe(1));
+  });
+
+  /** What a request to submit, as the deploy card sends it, leads to. */
+  function submissionsAfterRequest(): string[] {
+    const sent: string[] = [];
+    const note = (event: Event) => sent.push(event.type);
+    window.addEventListener(LESSON_COMPLETE_EVENT, note);
+    window.addEventListener(CHALLENGE_PROOF_EVENT, note);
+    fireEvent(
+      window,
+      new CustomEvent("superteam:request-submit", {
+        detail: { lessonId: "lesson-1" },
+      })
+    );
+    window.removeEventListener(LESSON_COMPLETE_EVENT, note);
+    window.removeEventListener(CHALLENGE_PROOF_EVENT, note);
+    return sent;
+  }
+
+  it("submits nothing when a submit is asked for", () => {
+    renderInterface(true, true);
+
+    expect(submissionsAfterRequest()).toEqual([]);
+  });
+
+  it("submits on the same request outside a preview", () => {
+    renderInterface(false, true);
+
+    expect(submissionsAfterRequest()).toEqual([LESSON_COMPLETE_EVENT]);
   });
 });

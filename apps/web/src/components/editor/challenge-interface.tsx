@@ -134,9 +134,11 @@ export function ChallengeInterface({
   const storageScope = codePart ? blockKey : undefined;
 
   // Monaco loads after this renders and only then restores the draft, so a
-  // Run before that gets the draft from here.
+  // Run before that gets the draft from here. A course preview has no draft.
   const [code, setCode] = useState(
-    () => readDraft(lessonId, storageScope, userId) ?? initialCode
+    () =>
+      (readOnly ? null : readDraft(lessonId, storageScope, userId)) ??
+      initialCode
   );
   const [challengeState, setChallengeState] = useState<ChallengeState>({
     status: "idle",
@@ -549,6 +551,15 @@ export function ChallengeInterface({
     }));
   }, []);
 
+  // Format and Reset change the code, so they are off whenever the editor is
+  // locked: after the accepted verdict, and in a course preview.
+  const editorLocked = isComplete || readOnly;
+  const editorLockedTitle = readOnly
+    ? t("previewReadOnly")
+    : isComplete
+      ? t("challengeLocked")
+      : undefined;
+
   // The button is only offered for languages we can actually format.
   const canFormat = canFormatLanguage(language);
   // A formatter that does nothing must SAY so. Success is silent — the
@@ -556,7 +567,7 @@ export function ChallengeInterface({
   // short localized note, which is what the original silent no-op lacked.
   const [formatNote, setFormatNote] = useState<string | null>(null);
   const handleFormat = useCallback(async () => {
-    if (isComplete) return;
+    if (isComplete || readOnly) return;
     const status = await editorHandle.current?.format();
     setFormatNote(
       !status || status === "formatted"
@@ -569,7 +580,7 @@ export function ChallengeInterface({
                 : "formatUnsupported"
           )
     );
-  }, [isComplete, t]);
+  }, [isComplete, readOnly, t]);
 
   // The note is transient — it explains one click, and must not linger over
   // the next edit.
@@ -581,8 +592,9 @@ export function ChallengeInterface({
 
   const handleReset = useCallback(() => {
     // Resetting a completed challenge would wipe the accepted code the locked
-    // editor is showing, so the lock covers it too.
-    if (isComplete) return;
+    // editor is showing, so the lock covers it too. A course preview shows the
+    // starter and keeps no draft, so there is nothing to reset.
+    if (isComplete || readOnly) return;
     replaceCode(initialCode);
     editorHandle.current?.clearMarkers();
     resetEditorStorage(lessonId, storageScope, userId);
@@ -593,7 +605,15 @@ export function ChallengeInterface({
       status: prev.status === "running" ? "running" : "idle",
       executionResult: null,
     }));
-  }, [initialCode, lessonId, storageScope, userId, isComplete, replaceCode]);
+  }, [
+    initialCode,
+    lessonId,
+    storageScope,
+    userId,
+    isComplete,
+    readOnly,
+    replaceCode,
+  ]);
 
   // Every submit path ends here (the toolbar, the deploy card, an enrolment
   // that lands after a pass). It waits for a run in flight: a pending submit
@@ -1022,11 +1042,11 @@ export function ChallengeInterface({
                     variant="ghost"
                     size="sm"
                     onClick={() => void handleFormat()}
-                    aria-disabled={isComplete || undefined}
-                    title={isComplete ? t("challengeLocked") : undefined}
+                    aria-disabled={editorLocked || undefined}
+                    title={editorLockedTitle}
                     className={cn(
                       "gap-1 text-xs",
-                      isComplete && "cursor-not-allowed opacity-50"
+                      editorLocked && "cursor-not-allowed opacity-50"
                     )}
                     aria-label={t("formatCode")}
                   >
@@ -1062,11 +1082,11 @@ export function ChallengeInterface({
                   variant="ghost"
                   size="sm"
                   onClick={handleReset}
-                  aria-disabled={isComplete || undefined}
-                  title={isComplete ? t("challengeLocked") : undefined}
+                  aria-disabled={editorLocked || undefined}
+                  title={editorLockedTitle}
                   className={cn(
                     "gap-1 text-xs",
-                    isComplete && "cursor-not-allowed opacity-50"
+                    editorLocked && "cursor-not-allowed opacity-50"
                   )}
                   aria-label={t("resetCode")}
                 >
@@ -1187,8 +1207,10 @@ export function ChallengeInterface({
               // true from the persisted `isAlreadyCompleted`, so the lock holds
               // across a reload, not only in the just-accepted session. The
               // editor keeps its highlighting and scrolling and still shows the
-              // learner's own accepted code (CodeEditor restores it).
-              readOnly={isComplete}
+              // learner's own accepted code (CodeEditor restores it). A course
+              // preview is read-only too, and opens and saves no draft.
+              readOnly={isComplete || readOnly}
+              keepDraft={!readOnly}
               className="h-full rounded-none border-0"
             />
 

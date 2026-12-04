@@ -71,6 +71,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
       language,
       onChange,
       readOnly = false,
+      keepDraft = true,
       storageScope,
       className,
     },
@@ -200,7 +201,9 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
           ?.querySelector("textarea")
           ?.setAttribute("aria-describedby", hintId);
 
-        const saved = restoreDraft(lessonId, storageScope, userId);
+        const saved = keepDraft
+          ? restoreDraft(lessonId, storageScope, userId)
+          : null;
         if (saved) {
           editorInstance.setValue(saved);
           // The wrapper subscribes onChange after onMount returns, so it
@@ -208,7 +211,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
           onChange?.(saved);
         }
       },
-      [lessonId, storageScope, userId, hintId, onChange]
+      [lessonId, storageScope, userId, hintId, onChange, keepDraft]
     );
 
     const handleChange = useCallback(
@@ -216,6 +219,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
         const code = value ?? "";
         clearMarkers();
         onChange?.(code);
+        if (!keepDraft) return;
 
         // Debounced autosave
         if (autosaveTimerRef.current) {
@@ -226,7 +230,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(
           AUTOSAVE_DELAY_MS
         );
       },
-      [lessonId, storageScope, userId, onChange, clearMarkers]
+      [lessonId, storageScope, userId, onChange, clearMarkers, keepDraft]
     );
 
     // Cleanup autosave timer + focus listeners on unmount
