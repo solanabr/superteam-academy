@@ -1,0 +1,99 @@
+{
+  "address": "Cv7XRkh4Gmko75pqa6aoJWjCVDh8zDb5uUoMVhnvVDkX",
+  "metadata": {
+    "name": "first_program",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "ping",
+      "discriminator": [
+        173,
+        0,
+        94,
+        236,
+        73,
+        133,
+        225,
+        153
+      ],
+      "accounts": [],
+      "args": []
+    }
+  ],
+  "events": [
+    {
+      "discriminator": [
+        50,
+        38,
+        24,
+        188,
+        75,
+        109,
+        130,
+        119
+      ],
+      "name": "Pinged"
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "TooMany",
+      "msg": "Too many pings"
+    },
+    {
+      "code": 6001,
+      "name": "Late"
+    }
+  ],
+  "types": [
+    {
+      "docs": [
+        "How often the caller pinged."
+      ],
+      "name": "PingKind",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "First"
+          },
+          {
+            "fields": [
+              {
+                "name": "count",
+                "type": "u64"
+              }
+            ],
+            "name": "Again"
+          }
+        ]
+      }
+    },
+    {
+      "docs": [
+        "Sent after a ping."
+      ],
+      "name": "Pinged",
+      "type": {
+        "fields": [
+          {
+            "name": "by",
+            "type": "pubkey"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "PingKind"
+              }
+            }
+          }
+        ],
+        "kind": "struct"
+      }
+    }
+  ]
+}

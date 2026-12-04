@@ -14,12 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::process::Command;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::info;
 use uuid::Uuid;
 
 const MAX_FILE_COUNT: usize = 64;
-const MAX_FILE_SIZE: usize = 100 * 1024; // 100KB
+pub(crate) const MAX_FILE_SIZE: usize = 100 * 1024; // 100KB
 const MAX_TOTAL_SIZE: usize = 500 * 1024; // 500KB
 const MAX_PATH_LENGTH: usize = 128;
 
@@ -294,11 +294,23 @@ pub struct BuildResult {
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uuid: Option<String>,
-    pub idl: Option<serde_json::Value>,
+    /// The program's IDL as JSON text, sent as it is: an IDL object or `null`.
+    pub idl: Option<Box<serde_json::value::RawValue>>,
     /// Base64-encoded .so binary, included in the build response to avoid
     /// Cloud Run multi-instance routing issues with separate /deploy requests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary_b64: Option<String>,
+}
+
+/// Adds the program's IDL to a finished build. It sets `idl` only: `success`, `stderr`
+/// and `diagnostics` stay as the compiler left them. `slot` is the build's permit.
+async fn attach_idl(
+    mut result: BuildResult,
+    files: &Files,
+    slot: OwnedSemaphorePermit,
+) -> BuildResult {
+    result.idl = crate::idl::for_build(result.success, files, slot).await;
+    result
 }
 
 /// RAII guard that decrements active_builds counter on drop.
@@ -637,7 +649,7 @@ impl BuildService {
                 stderr: cached.stderr,
                 diagnostics: cached.diagnostics,
                 uuid: Some(cached.uuid),
-                idl: None,
+                idl: cached.idl,
                 binary_b64,
             });
         }
@@ -652,8 +664,8 @@ impl BuildService {
             None => (Uuid::new_v4().to_string(), true),
         };
 
-        // 4. Acquire semaphore
-        let _permit = self
+        // 4. Acquire semaphore. The permit is held through the IDL step.
+        let permit = self
             .semaphore
             .clone()
             .try_acquire_owned()
@@ -718,26 +730,35 @@ impl BuildService {
             let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(&dir)).await;
         }
 
-        // 10. Cache result
+        // 10. Read the IDL of a passed build, inside the same concurrency slot
+        let result = attach_idl(
+            BuildResult {
+                success,
+                stderr,
+                diagnostics,
+                uuid: respond_with_uuid.then(|| uuid.clone()),
+                idl: None,
+                binary_b64,
+            },
+            &files,
+            permit,
+        )
+        .await;
+
+        // 11. Cache result
         self.cache.insert(
             file_hash,
             CachedBuild {
-                uuid: uuid.clone(),
-                success,
-                stderr: stderr.clone(),
-                diagnostics: diagnostics.clone(),
+                uuid,
+                success: result.success,
+                stderr: result.stderr.clone(),
+                diagnostics: result.diagnostics.clone(),
+                idl: result.idl.clone(),
                 created_at: Instant::now(),
             },
         );
 
-        Ok(BuildResult {
-            success,
-            stderr,
-            diagnostics,
-            uuid: if respond_with_uuid { Some(uuid) } else { None },
-            idl: None, // IDL parsing deferred (no anchor-syn)
-            binary_b64,
-        })
+        Ok(result)
     }
 
     /// Read compiled .so binary for deployment.
@@ -1063,6 +1084,103 @@ struct A;"#
         };
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(json["diagnostics"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn the_idl_field_keeps_its_name_and_shape() {
+        let idl = serde_json::json!({
+            "address": "Cv7XRkh4Gmko75pqa6aoJWjCVDh8zDb5uUoMVhnvVDkX",
+            "metadata": { "name": "first_program", "version": "0.1.0", "spec": "0.1.0" },
+            "instructions": [{ "name": "ping", "args": [{ "name": "n", "type": "u8" }] }],
+        });
+        let result = |idl| BuildResult {
+            success: true,
+            stderr: String::new(),
+            diagnostics: Vec::new(),
+            uuid: None,
+            idl,
+            binary_b64: None,
+        };
+        let text = serde_json::value::RawValue::from_string(idl.to_string()).unwrap();
+        let with_idl = serde_json::to_value(result(Some(text))).unwrap();
+        assert_eq!(with_idl["idl"], idl);
+        let without_idl = serde_json::to_value(result(None)).unwrap();
+        assert!(without_idl.as_object().unwrap().contains_key("idl"));
+        assert_eq!(without_idl["idl"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
+    async fn the_idl_step_never_changes_the_build_outcome() {
+        let first_lesson = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/idl/first_program/lib.rs"
+        ));
+        let no_idl = format!("{first_lesson}macro_rules! m {{ () => {{}}; }}\n");
+        // The first lesson as the web app sends it for a deploy.
+        let deploy = vec![
+            (
+                "/src/lib.rs",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/idl/first_lesson_deploy/lib.rs"
+                )),
+            ),
+            (
+                "/src/_verify.rs",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/idl/first_lesson_deploy/_verify.rs"
+                )),
+            ),
+            (
+                "/src/_nonce.rs",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/idl/first_lesson_deploy/_nonce.rs"
+                )),
+            ),
+        ];
+        let compiled = |success: bool| BuildResult {
+            success,
+            stderr: "warning: unused variable: `x`".into(),
+            diagnostics: vec![Diagnostic {
+                file: "/src/lib.rs".into(),
+                line: 7,
+                col: 9,
+                end_line: 7,
+                end_col: 10,
+                level: crate::diagnostics::Level::Warning,
+                code: None,
+                message: "unused variable: `x`".into(),
+            }],
+            uuid: Some("8d2f1c1e-1d0a-4c55-9a43-0d1e1b6a0c11".into()),
+            idl: None,
+            binary_b64: success.then(|| "AAEC".into()),
+        };
+        // (request files, build passed, IDL expected)
+        for (files, success, has_idl) in [
+            (vec![("/src/lib.rs", first_lesson)], true, true),
+            (vec![("/src/lib.rs", no_idl.as_str())], true, false),
+            (vec![("/src/lib.rs", first_lesson)], false, false),
+            (deploy.clone(), true, true),
+            (deploy.clone(), false, false),
+        ] {
+            let before = compiled(success);
+            let slot = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
+            let files = make_files(&files);
+            let after = attach_idl(before.clone(), &files, slot).await;
+            assert_eq!(after.success, before.success);
+            assert_eq!(after.stderr, before.stderr);
+            assert_eq!(after.diagnostics, before.diagnostics);
+            assert_eq!(after.uuid, before.uuid);
+            assert_eq!(after.binary_b64, before.binary_b64);
+            assert_eq!(after.idl.is_some(), has_idl, "success = {success}");
+            // The JSON text is an IDL object.
+            if let Some(idl) = &after.idl {
+                let idl: serde_json::Value = serde_json::from_str(idl.get()).unwrap();
+                assert!(idl["instructions"].is_array());
+            }
+        }
     }
 
     // --- #776 item 6: success is exit-status + artifact, never stderr inference ---

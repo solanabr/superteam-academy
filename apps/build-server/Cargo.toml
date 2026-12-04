@@ -21,7 +21,8 @@ tower_governor = "0.4"
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# raw_value: the build response holds the IDL as JSON text (see src/idl/mod.rs).
+serde_json = { version = "1", features = ["raw_value"] }
 
 # Logging
 tracing = "0.1"
@@ -35,6 +36,16 @@ uuid = { version = "1", features = ["v4"] }
 regex = "1"
 subtle = "2"
 parking_lot = "0.12"
+
+# IDL: reads the submitted lib.rs with Anchor's own parser. anchor-syn stays on
+# the anchor-lang version in programs/Cargo.lock, with the same features
+# (a test checks the two lock files).
+anchor-syn = { version = "=1.1.2", features = ["init-if-needed"] }
+anchor-lang-idl-spec = "=0.1.0"
+bs58 = "0.5"
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
 
 [dev-dependencies]
 reqwest = { version = "0.12", features = ["blocking", "json"] }
