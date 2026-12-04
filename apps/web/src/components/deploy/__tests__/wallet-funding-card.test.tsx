@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   balanceLamports: 0,
   getBalance: vi.fn(),
   create: vi.fn(),
+  labStatus: "devnet" as "devnet" | "refused",
 }));
 
 // The lab key. `LabKeyNote` inside the card reads the same hook.
@@ -48,10 +49,12 @@ vi.mock("@/lib/solana/lab-connection", () => {
 });
 
 // The lab's devnet check passes here; deploy-lab-connection.test.tsx covers it.
-vi.mock("@/hooks/use-lab-devnet-guard", () => {
-  const guard = { status: "devnet", ensureDevnet: async () => true };
-  return { useLabDevnetGuard: () => guard };
-});
+vi.mock("@/hooks/use-lab-devnet-guard", () => ({
+  useLabDevnetGuard: () => ({
+    status: h.labStatus,
+    ensureDevnet: async () => true,
+  }),
+}));
 
 vi.mock("@solana/wallet-adapter-react", () => ({}));
 
@@ -69,6 +72,7 @@ function renderCard(props?: {
 beforeEach(() => {
   h.publicKey = LAB_KEY;
   h.balanceLamports = 0;
+  h.labStatus = "devnet";
   h.getBalance.mockReset();
   h.getBalance.mockImplementation(async () => h.balanceLamports);
   setVisibility("visible");
@@ -293,6 +297,21 @@ describe("WalletFundingCard", () => {
     const reads = h.getBalance.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(h.getBalance).toHaveBeenCalledTimes(reads);
+  });
+
+  it("reads nothing on a return while the lab is paused", async () => {
+    h.labStatus = "refused";
+    renderCard();
+    await screen.findByText("The lab cannot reach its devnet connection");
+    const reads = h.getBalance.mock.calls.length;
+
+    vi.useFakeTimers();
+    await switchTab("visible");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(70_000);
     });
 
     expect(h.getBalance).toHaveBeenCalledTimes(reads);
