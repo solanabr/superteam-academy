@@ -353,8 +353,8 @@ jobs:
 
   # ── Build-server image: full Docker bake (#614) ─────────────────────────────
   # Proves what fmt/clippy/test cannot: the host toolchain install, the Agave
-  # install, the `cargo-build-sbf --tools-version v1.54` pre-cache of the
-  # anchor template in programs/ (an independent crate no other job compiles),
+  # install, the `cargo-build-sbf` pre-cache of the anchor template in
+  # programs/ (an independent crate no other job compiles),
   # and the setuid-strip verification — all baked into the Dockerfile. Build
   # only: no push, no registry, no credentials. The deep runtime check (POST a
   # real submission to /build) stays an enable-time gate per #610; the smoke
