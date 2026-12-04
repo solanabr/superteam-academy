@@ -1,4 +1,4 @@
-//! The checks on the tokens of `/src/lib.rs` that run before the parser.
+//! The checks on the tokens of each source file that run before the parser.
 //!
 //! syn parses by recursion and has no depth limit, and a stack overflow stops the whole
 //! server process, not only the thread. `scan` measures how deep syn, anchor-syn and the

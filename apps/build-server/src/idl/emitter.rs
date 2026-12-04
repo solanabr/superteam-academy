@@ -1,4 +1,5 @@
-//! Writes the IDL of a one-file Anchor 1.1.2 program from its syntax tree.
+//! Writes the IDL of an Anchor 1.1.2 program from the syntax trees of its crate: the
+//! crate root and the module files the root declares.
 //!
 //! The parsing is anchor-syn 1.1.2's own: `parser::program`, `parser::accounts` and
 //! `parser::error` are the code the `#[program]`, `#[derive(Accounts)]` and
@@ -15,6 +16,7 @@ use {
     quote::ToTokens,
     sha2::{Digest, Sha256},
     std::collections::{BTreeMap, BTreeSet},
+    syn::ext::IdentExt,
 };
 
 /// `metadata.version`: the `version` of `programs/Cargo.toml`, which every build
@@ -30,13 +32,19 @@ pub struct Emitted {
     pub omitted_pdas: Vec<String>,
 }
 
-pub fn emit(file: &syn::File) -> Result<Emitted> {
+/// Gives the parsed file of the module that the crate root declares with `mod name;`,
+/// or the reason it cannot. The argument is `name`.
+pub type ModuleFile<'a> = dyn FnMut(&str) -> Result<syn::File> + 'a;
+
+/// The IDL of the crate whose root is `root`. `module_file` gives the files of the
+/// `mod name;` declarations in `root`.
+pub fn emit(root: &syn::File, module_file: &mut ModuleFile) -> Result<Emitted> {
     let mut src = Source::default();
-    collect(&file.items, true, &mut src)?;
+    collect(&root.items, true, &mut src, module_file)?;
     Emitter::new(&src)?.run()
 }
 
-/// The items of the file that the IDL can use, with each module's items in one table.
+/// The items of the crate that the IDL can use, with each module's items in one table.
 /// `collect` refuses two items with one name, so a bare name always means one item.
 #[derive(Default)]
 struct Source {
@@ -50,18 +58,20 @@ struct Source {
     error_enum: Option<(syn::ItemEnum, Option<anchor_syn::ErrorArgs>)>,
     /// Names of structs, enums, unions, type aliases, consts, statics and traits.
     item_names: BTreeSet<String>,
-    /// Every name an item or a `use` makes in this file, other than `use anchor_lang::..`.
+    /// Every name an item or a `use` makes in the crate, other than `use anchor_lang::..`.
     /// A well-known name (`System`, `Clock`, `ID`) in this set may not be Anchor's.
     own_names: BTreeSet<String>,
     module_names: BTreeSet<String>,
+    /// The names of the `mod name;` declarations read so far.
+    module_files: BTreeSet<String>,
     /// The first path segment of each `use ..::*`.
     glob_roots: Vec<String>,
 }
 
 impl Source {
     /// True when `name` can only mean the item Anchor's prelude or `declare_id!` gives:
-    /// no item or `use` of this file makes it, and every glob import is from
-    /// `anchor_lang` or from this file.
+    /// no item or `use` of the crate makes it, and every glob import is from
+    /// `anchor_lang` or from the crate.
     fn is_anchor_name(&self, name: &str) -> bool {
         let local_globs = self.glob_roots.iter().all(|root| {
             matches!(root.as_str(), "anchor_lang" | "crate" | "self" | "super")
@@ -118,7 +128,12 @@ fn add_name(src: &mut Source, ident: &syn::Ident) -> Result<()> {
     Ok(())
 }
 
-fn collect(items: &[syn::Item], is_root: bool, src: &mut Source) -> Result<()> {
+fn collect(
+    items: &[syn::Item],
+    is_root: bool,
+    src: &mut Source,
+    module_file: &mut ModuleFile,
+) -> Result<()> {
     for item in items {
         match item {
             syn::Item::Macro(m) if m.mac.path.is_ident("declare_id") => {
@@ -129,7 +144,7 @@ fn collect(items: &[syn::Item], is_root: bool, src: &mut Source) -> Result<()> {
                 src.program_id = Some(pubkey_text(&lit.value())?);
             }
             // `macro_rules!`, `declare_program!` and any other item macro can make items
-            // this file cannot see.
+            // the emitter cannot see.
             syn::Item::Macro(m) => {
                 let name = m.mac.path.segments.last().map(|s| s.ident.to_string());
                 bail!(
@@ -138,8 +153,11 @@ fn collect(items: &[syn::Item], is_root: bool, src: &mut Source) -> Result<()> {
                 );
             }
             syn::Item::Mod(m) => {
+                src.module_names.insert(m.ident.to_string());
                 let Some((_, content)) = &m.content else {
-                    bail!("module `{}` is in another file", m.ident);
+                    let file = read_module_file(m, is_root, src, module_file)?;
+                    collect(&file.items, false, src, module_file)?;
+                    continue;
                 };
                 if find_attr(&m.attrs, "program").is_some() {
                     if src.program.is_some() {
@@ -147,8 +165,7 @@ fn collect(items: &[syn::Item], is_root: bool, src: &mut Source) -> Result<()> {
                     }
                     src.program = Some(anchor_syn::parser::program::parse(m.clone())?);
                 }
-                src.module_names.insert(m.ident.to_string());
-                collect(content, false, src)?;
+                collect(content, false, src, module_file)?;
             }
             syn::Item::Struct(s) => {
                 add_name(src, &s.ident)?;
@@ -200,6 +217,36 @@ fn collect(items: &[syn::Item], is_root: bool, src: &mut Source) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The file of `mod name;`, which rustc reads as the content of that module.
+///
+/// rustc looks for the file of a declaration in the crate root at `src/name.rs` (or
+/// `src/name/mod.rs`, which `module_file` refuses). It looks for the file of a
+/// declaration in any other module in a folder, and in the path of a `#[path]`
+/// attribute. The emitter reads neither.
+fn read_module_file(
+    m: &syn::ItemMod,
+    is_root: bool,
+    src: &mut Source,
+    module_file: &mut ModuleFile,
+) -> Result<syn::File> {
+    let name = m.ident.unraw().to_string();
+    if !is_root {
+        bail!("module `{name}` is declared in a module, so its file is in a folder");
+    }
+    let is_path = |a: &syn::Attribute| a.path().get_ident().is_some_and(|i| i.unraw() == "path");
+    if m.attrs.iter().any(is_path) {
+        bail!("module `{name}` has a `#[path]` attribute");
+    }
+    if find_attr(&m.attrs, "program").is_some() {
+        bail!("`#[program]` module `{name}` is in another file");
+    }
+    // A second declaration is a compile error. Refusing it also reads each file once.
+    if !src.module_files.insert(name.clone()) {
+        bail!("module `{name}` is declared twice");
+    }
+    module_file(&name)
 }
 
 /// Records the names a `use` brings in. `root` is the first segment of the path.
@@ -552,7 +599,7 @@ impl<'a> Emitter<'a> {
                                 generics: vec![],
                             }
                         }
-                        _ => bail!("type `{name}` is not defined in this file"),
+                        _ => bail!("type `{name}` is not defined in the crate"),
                     });
                 }
                 syn::Type::Array(arr) => {
@@ -718,13 +765,13 @@ impl<'a> Emitter<'a> {
                         .map(|seg| seg.ident.to_string())
                         .ok_or_else(|| anyhow!("account `{}`: type path not supported", f.ident))?;
                     // `anchor idl build` lists the type when `owner() == crate::ID`:
-                    // here, when it is an `#[account]` struct of this file.
+                    // here, when it is an `#[account]` struct of the crate.
                     match self.src.structs.get(&name) {
                         Some(item) if find_attr(&item.attrs, "account").is_some() => {
                             self.used_accounts.insert(name);
                         }
                         _ => bail!(
-                            "account `{}`: `{name}` is not an `#[account]` of this file",
+                            "account `{}`: `{name}` is not an `#[account]` of the crate",
                             f.ident
                         ),
                     }
@@ -1014,7 +1061,7 @@ impl<'a> Emitter<'a> {
                     }));
                 }
                 // anchor-syn runs the expression. Read it only when it gives the bytes
-                // of a const of this file.
+                // of a const of the crate.
                 match self.const_bytes(&name) {
                     Some(bytes) if only_byte_views => const_seed(bytes),
                     _ => needs_evaluation(),
@@ -1037,7 +1084,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// The bytes of a `const` of this file whose value is a literal: `b"note"`,
+    /// The bytes of a `const` of the crate whose value is a literal: `b"note"`,
     /// `"note"` or `[1, 2]`.
     fn const_bytes(&self, name: &str) -> Option<Vec<u8>> {
         fn literal(expr: &syn::Expr) -> Option<Vec<u8>> {

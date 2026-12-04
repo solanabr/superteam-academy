@@ -19,6 +19,42 @@ fn emitted(name: &str) -> Value {
     emit_json(&fixture(name, "lib.rs")).unwrap()
 }
 
+/// The IDL of a request that has `source` as its only file, `/src/lib.rs`.
+fn emit_json(source: &str) -> Result<Value> {
+    emit_files(&lib_rs(source))
+}
+
+/// The request files `/src/<file>` for each fixture file in `files`, in that order.
+fn request(name: &str, files: &[&str]) -> Files {
+    files
+        .iter()
+        .map(|file| [format!("/src/{file}"), fixture(name, file)])
+        .collect()
+}
+
+/// The first lesson as the web app sends it for a deploy: the crate root, the lesson's
+/// harness as module `_verify`, and the cache nonce file that no `mod` declares.
+fn first_lesson_deploy() -> Files {
+    request(
+        "first_lesson_deploy",
+        &["lib.rs", "_verify.rs", "_nonce.rs"],
+    )
+}
+
+/// `files` with the content of `path` set to `content`, or with `path` added.
+fn with_file(mut files: Files, path: &str, content: &str) -> Files {
+    match files.iter_mut().find(|[p, _]| p == path) {
+        Some(file) => file[1] = content.into(),
+        None => files.push([path.into(), content.into()]),
+    }
+    files
+}
+
+/// `files` without `path`.
+fn without_file(files: Files, path: &str) -> Files {
+    files.into_iter().filter(|[p, _]| p != path).collect()
+}
+
 /// A build slot like the one `BuildService::build` holds.
 fn slot() -> (Arc<Semaphore>, OwnedSemaphorePermit) {
     let semaphore = Arc::new(Semaphore::new(1));
@@ -138,11 +174,23 @@ async fn a_failed_build_gets_no_idl() {
 }
 
 #[tokio::test]
-async fn a_request_with_more_than_one_file_gets_no_idl() {
-    let (_semaphore, slot) = slot();
-    let mut files = lib_rs(&fixture("first_program", "lib.rs"));
-    files.push(["/src/state.rs".into(), "pub struct A;".into()]);
-    assert_eq!(for_build(true, &files, slot).await, None);
+async fn a_file_that_no_mod_declares_is_not_read() {
+    // rustc does not compile the file, so it cannot change the IDL. Each of these
+    // would give `idl: null` in a file that the crate declares.
+    for content in [
+        "macro_rules! m { () => {}; }",
+        "#[cfg(test)] pub struct A;",
+        "fn (",
+        &"(".repeat(MAX_NESTING_DEPTH + 1),
+    ] {
+        let (_semaphore, slot) = slot();
+        let files = with_file(first_lesson_deploy(), "/src/_nonce.rs", content);
+        assert_eq!(
+            for_build(true, &files, slot).await,
+            Some(expected("first_lesson_deploy")),
+            "{content}"
+        );
+    }
 }
 
 #[test]
@@ -150,6 +198,183 @@ fn address_is_the_program_id_in_declare_id() {
     let id = "Fg6PaFpoGXkYsidMpWTK6W2BeZ7FEfcYkg476zPFsLnS";
     let source = fixture("first_program", "lib.rs").replace("11111111111111111111111111111111", id);
     assert_eq!(emit_json(&source).unwrap()["address"], id);
+}
+
+// --- Module files: the crate is /src/lib.rs plus the files it declares ---
+
+/// The first lesson exactly as the web app sends it for a deploy. The expected IDL is
+/// from one real `idl-build` run on a crate with the same `lib.rs` and `_verify.rs`.
+#[tokio::test]
+async fn golden_first_lesson_deploy() {
+    let (_semaphore, slot) = slot();
+    let idl = for_build(true, &first_lesson_deploy(), slot).await.unwrap();
+    assert_eq!(idl, expected("first_lesson_deploy"));
+    // The web app writes the id of a new keypair into `declare_id!`.
+    let id = "Cv7XRkh4Gmko75pqa6aoJWjCVDh8zDb5uUoMVhnvVDkX";
+    assert!(fixture("first_lesson_deploy", "lib.rs").contains(&format!("declare_id!(\"{id}\")")));
+    assert_eq!(idl["address"], id);
+}
+
+/// An `#[event]`, a type and an `#[error_code]` in a module file come out as the real
+/// `idl-build` run gives them: that run prints the IDL parts of every module.
+#[test]
+fn golden_module_items() {
+    let idl = emit_files(&request("module_items", &["lib.rs", "_verify.rs"])).unwrap();
+    assert_eq!(idl, expected("module_items"));
+    assert_eq!(idl["events"][0]["name"], "Pinged");
+    assert_eq!(idl["errors"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn common_module_forms_still_get_an_idl() {
+    let base = first_lesson_deploy();
+    let lib = fixture("first_lesson_deploy", "lib.rs");
+    let declaration = "#[allow(dead_code)]\nmod _verify;\n";
+    assert!(lib.starts_with(declaration));
+    let lib_with = |new: &str| {
+        with_file(
+            base.clone(),
+            "/src/lib.rs",
+            &lib.replacen(declaration, new, 1),
+        )
+    };
+    let mut reordered = base.clone();
+    reordered.reverse();
+    let cases = [
+        (
+            "doc(hidden) on the declaration",
+            lib_with("#[doc(hidden)]\n#[allow(dead_code)]\nmod _verify;\n"),
+        ),
+        ("pub declaration", lib_with("pub mod _verify;\n")),
+        ("files in another order", reordered),
+        (
+            "no nonce file",
+            without_file(base.clone(), "/src/_nonce.rs"),
+        ),
+    ];
+    for (name, files) in cases {
+        assert_ne!(files, base, "{name}: the case changes nothing");
+        match emit_files(&files) {
+            Ok(idl) => assert_eq!(idl, expected("first_lesson_deploy"), "{name}"),
+            Err(e) => panic!("{name} should give an IDL: {e:#}"),
+        }
+    }
+}
+
+#[test]
+fn module_files_the_emitter_does_not_read_give_no_idl() {
+    let base = first_lesson_deploy();
+    emit_files(&base).expect("the base request has an IDL");
+    let lib = fixture("first_lesson_deploy", "lib.rs");
+    let verify = fixture("first_lesson_deploy", "_verify.rs");
+    let declaration = "#[allow(dead_code)]\nmod _verify;\n";
+    assert!(lib.starts_with(declaration));
+    let lib_with = |new: &str| {
+        with_file(
+            base.clone(),
+            "/src/lib.rs",
+            &lib.replacen(declaration, new, 1),
+        )
+    };
+    let verify_with =
+        |more: &str| with_file(base.clone(), "/src/_verify.rs", &format!("{verify}{more}"));
+
+    // The `#[program]` module in its own file.
+    // The header comment names both, so search from the end.
+    let program_start = lib.rfind("#[program]").unwrap();
+    let program_end = lib.rfind("#[derive(Accounts)]").unwrap();
+    let program_in_a_file = with_file(
+        with_file(
+            base.clone(),
+            "/src/lib.rs",
+            &format!(
+                "{}#[program]\npub mod first_program;\n\n{}",
+                &lib[..program_start],
+                &lib[program_end..]
+            ),
+        ),
+        "/src/first_program.rs",
+        "use super::*;\npub fn ping(_ctx: Context<Ping>) -> Result<()> { Ok(()) }\n",
+    );
+
+    let mut path_twice = base.clone();
+    path_twice.push(["/src/_verify.rs".into(), verify.clone()]);
+
+    let cases = [
+        (
+            "#[path] on the declaration",
+            lib_with("#[path = \"_verify.rs\"]\nmod _verify;\n"),
+        ),
+        (
+            "#[r#path] on the declaration",
+            lib_with("#[r#path = \"_verify.rs\"]\nmod _verify;\n"),
+        ),
+        (
+            "declaration in an inline module",
+            with_file(
+                lib_with(&format!("{declaration}pub mod outer {{ mod inner; }}\n")),
+                "/src/outer/inner.rs",
+                "",
+            ),
+        ),
+        (
+            "declaration in a module file",
+            with_file(
+                with_file(verify_with("mod inner;\n"), "/src/_verify/inner.rs", ""),
+                "/src/inner.rs",
+                "",
+            ),
+        ),
+        (
+            "declared file not in the request",
+            without_file(base.clone(), "/src/_verify.rs"),
+        ),
+        (
+            "declared file also as mod.rs",
+            with_file(base.clone(), "/src/_verify/mod.rs", &verify),
+        ),
+        (
+            "declared twice",
+            lib_with(&format!("{declaration}{declaration}")),
+        ),
+        ("one path twice in the request", path_twice),
+        ("no /src/lib.rs", without_file(base.clone(), "/src/lib.rs")),
+        ("mod lib", lib_with(&format!("{declaration}mod lib;\n"))),
+        ("#[program] module in a file", program_in_a_file),
+        (
+            "cfg in a module file",
+            verify_with("#[cfg(test)]\npub struct A;\n"),
+        ),
+        (
+            "item macro in a module file",
+            verify_with("macro_rules! m { () => {}; }\n"),
+        ),
+        (
+            "nesting over the limit in a module file",
+            verify_with(&format!(
+                "pub const DEEP: u64 = {}1{};\n",
+                "(".repeat(MAX_NESTING_DEPTH),
+                ")".repeat(MAX_NESTING_DEPTH)
+            )),
+        ),
+        ("parse error in a module file", verify_with("pub fn = 1;\n")),
+        (
+            "declare_id! in a module file",
+            verify_with("declare_id!(\"11111111111111111111111111111111\");\n"),
+        ),
+        (
+            "one name in the crate root and in a module file",
+            with_file(
+                base.clone(),
+                "/src/lib.rs",
+                &format!("{lib}pub const PING: u8 = 1;\n"),
+            ),
+        ),
+    ];
+    for (name, files) in cases {
+        assert_ne!(files, base, "{name}: the case changes nothing");
+        assert!(emit_files(&files).is_err(), "{name} should give no IDL");
+    }
 }
 
 // --- Depth and size caps ---
@@ -420,7 +645,7 @@ async fn deep_shapes_at_the_limit_fit_the_emitter_stack() {
         let (_semaphore, slot) = slot();
         let started = Instant::now();
         // Any answer is fine here: the test is that the thread answers.
-        let _ = run_limited(deep, emit_json, slot, EMITTER_TIME_LIMIT).await;
+        let _ = run_limited(lib_rs(&deep), emit_files, slot, EMITTER_TIME_LIMIT).await;
         assert!(
             started.elapsed() < EMITTER_TIME_LIMIT,
             "{name} took too long"
@@ -710,9 +935,9 @@ fn common_program_forms_still_get_an_idl() {
 #[tokio::test]
 async fn a_panic_in_the_emitter_gives_null_and_frees_the_slot() {
     let (semaphore, slot) = slot();
-    let panics = |_: &str| -> Result<Value> { panic!("test panic in the emitter thread") };
+    let panics = |_: &Files| -> Result<Value> { panic!("test panic in the emitter thread") };
     assert_eq!(
-        run_limited(String::new(), panics, slot, EMITTER_TIME_LIMIT).await,
+        run_limited(Files::new(), panics, slot, EMITTER_TIME_LIMIT).await,
         None
     );
     assert_eq!(semaphore.available_permits(), 1);
@@ -735,13 +960,13 @@ async fn a_panic_inside_anchor_syn_gives_null() {
 #[tokio::test]
 async fn an_emitter_past_the_time_limit_gives_null_and_holds_the_slot() {
     let (semaphore, slot) = slot();
-    let slow = |_: &str| -> Result<Value> {
+    let slow = |_: &Files| -> Result<Value> {
         std::thread::sleep(Duration::from_millis(500));
         Ok(json!({}))
     };
     let started = Instant::now();
     assert_eq!(
-        run_limited(String::new(), slow, slot, Duration::from_millis(50)).await,
+        run_limited(Files::new(), slow, slot, Duration::from_millis(50)).await,
         None
     );
     assert!(started.elapsed() < Duration::from_millis(500));

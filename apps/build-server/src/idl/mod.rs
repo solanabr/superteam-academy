@@ -1,22 +1,31 @@
 //! The `idl` of the build response.
 //!
-//! After a build passes, the server reads the program's IDL from `/src/lib.rs`, the
+//! After a build passes, the server reads the program's IDL from the request files, the
 //! way `anchor idl build` writes it for anchor-lang 1.1.2 (IDL spec 0.1.0). It reads
 //! the source text only, with anchor-syn's parser compiled into this server: it runs
 //! no build script, no proc macro, no cargo, no test binary and no new process, and it
 //! writes no file and opens no connection. The IDL step never changes `success`,
 //! `stderr` or `diagnostics`.
 //!
+//! The emitter reads the crate that rustc compiles: `/src/lib.rs`, plus `/src/name.rs`
+//! for each `mod name;` in `/src/lib.rs`, read as the content of module `name`. A module
+//! file goes through the same checks as `/src/lib.rs`. A request file that no `mod`
+//! declares is not read, because rustc does not compile it (the web app's cache nonce
+//! file `/src/_nonce.rs`, for example).
+//!
 //! A wrong IDL is worse than none. When the emitter cannot read an item exactly, the
 //! response has `idl: null` for the whole program. That happens for:
-//! - a request with more than one file, or a `mod name;` whose body is in another file;
+//! - a request with no `/src/lib.rs`, or with one path twice;
+//! - a `mod name;` that is not in `/src/lib.rs`, that has a `#[path]` or `#[program]`
+//!   attribute, that `/src/lib.rs` declares twice, whose `/src/name.rs` is not in the
+//!   request, or that also has a `/src/name/mod.rs` in the request;
 //! - generic parameters on an accounts struct or on a type in the IDL, and generic
 //!   type aliases;
 //! - zero-copy (`#[account(zero_copy)]`, `#[zero_copy]`, `AccountLoader`), `#[repr]`
 //!   and bytemuck types;
 //! - item macros, which can make items the emitter does not see: `macro_rules!`,
 //!   `declare_program!` and every other macro in item position except `declare_id!`;
-//! - a `#[cfg]` or `#[cfg_attr]` attribute anywhere in the file;
+//! - a `#[cfg]` or `#[cfg_attr]` attribute anywhere in a file the emitter reads;
 //! - a custom discriminator that is not a literal (`discriminator = MY_DISC`), and an
 //!   account namespace (`#[account("ns")]`);
 //! - an IDL type from another crate or behind a path (`state::Config`), a tuple, a
@@ -24,8 +33,8 @@
 //!   `AnchorSerialize`;
 //! - an account address that needs evaluation: a program other than `System`, or an
 //!   `address = ..` other than `ID`, `crate::ID`, `id()`, `crate::id()` or a
-//!   `pubkey!` const of this file;
-//! - `System`, a sysvar, `ID` or `id` that the file defines itself or may import from
+//!   `pubkey!` const of the crate;
+//! - `System`, a sysvar, `ID` or `id` that the crate defines itself or may import from
 //!   another crate;
 //! - `LazyAccount`, `InterfaceAccount`, `Migration`, associated-token constraints and
 //!   `#[event_cpi]`;
@@ -43,8 +52,9 @@ mod emitter;
 mod tokens;
 
 use crate::cache::Files;
-use anyhow::Result;
+use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 use tracing::{debug, info, warn};
@@ -72,50 +82,72 @@ pub async fn for_build(success: bool, files: &Files, slot: OwnedSemaphorePermit)
     if !success {
         return None;
     }
-    let source = match files.as_slice() {
-        [[path, content]] if path == "/src/lib.rs" => content.clone(),
-        _ => {
-            info!("No IDL: the request has files other than /src/lib.rs");
-            return None;
-        }
-    };
-    run_limited(source, emit_json, slot, EMITTER_TIME_LIMIT).await
+    run_limited(files.clone(), emit_files, slot, EMITTER_TIME_LIMIT).await
 }
 
-/// Reads the IDL of one source file. Runs on the emitter thread.
-fn emit_json(source: &str) -> Result<Value> {
-    let tokens = tokens::read(source)?;
-    let file: syn::File = syn::parse2(tokens)?;
-    let emitted = emitter::emit(&file)?;
+/// Reads the IDL of the crate in the request files. Runs on the emitter thread.
+fn emit_files(files: &Files) -> Result<Value> {
+    let mut by_path = BTreeMap::new();
+    for [path, content] in files {
+        // The build writes the files in order and the last copy wins. With one copy of
+        // each path, the emitter reads the file the build compiles.
+        if by_path.insert(path.as_str(), content.as_str()).is_some() {
+            bail!("the request has {path} twice");
+        }
+    }
+    let root = by_path
+        .get("/src/lib.rs")
+        .ok_or_else(|| anyhow!("the request has no /src/lib.rs"))?;
+    let root = parse_file(root).map_err(|e| anyhow!("/src/lib.rs: {e:#}"))?;
+    let mut module_file = |name: &str| -> Result<syn::File> {
+        if name == "lib" {
+            bail!("module `lib` is /src/lib.rs itself");
+        }
+        if by_path.contains_key(format!("/src/{name}/mod.rs").as_str()) {
+            bail!("module `{name}` also has /src/{name}/mod.rs");
+        }
+        let path = format!("/src/{name}.rs");
+        let source = by_path
+            .get(path.as_str())
+            .ok_or_else(|| anyhow!("module `{name}`: {path} is not in the request"))?;
+        parse_file(source).map_err(|e| anyhow!("{path}: {e:#}"))
+    };
+    let emitted = emitter::emit(&root, &mut module_file)?;
     for line in &emitted.omitted_pdas {
         debug!("IDL: {line}");
     }
     Ok(serde_json::to_value(&emitted.idl)?)
 }
 
-/// Runs `emit` on a new thread with `EMITTER_STACK_BYTES` of stack, and waits at most
-/// `time_limit` for it.
+/// The syntax tree of one source file, after the checks in `tokens::read`.
+fn parse_file(source: &str) -> Result<syn::File> {
+    Ok(syn::parse2(tokens::read(source)?)?)
+}
+
+/// Runs `emit` on the request files on a new thread with `EMITTER_STACK_BYTES` of
+/// stack, and waits at most `time_limit` for it.
 ///
 /// A thread cannot be stopped from outside. After the time limit the response goes out
-/// with `idl: null` and the thread runs on until the parse ends; the input size cap of
-/// the build and `MAX_NESTING_DEPTH` are what bound that work. The thread holds `slot`,
-/// so it still counts against the build concurrency limit while it runs. A new thread
-/// per run also frees proc-macro2's per-thread source map.
+/// with `idl: null` and the thread runs on until the parse ends. The size caps of the
+/// build request and `MAX_NESTING_DEPTH` are what bound that work: `emit_files` parses
+/// each request file at most once. The thread holds `slot`, so it still counts against
+/// the build concurrency limit while it runs. A new thread per run also frees
+/// proc-macro2's per-thread source map.
 async fn run_limited<F>(
-    source: String,
+    files: Files,
     emit: F,
     slot: OwnedSemaphorePermit,
     time_limit: Duration,
 ) -> Option<Value>
 where
-    F: FnOnce(&str) -> Result<Value> + Send + 'static,
+    F: FnOnce(&Files) -> Result<Value> + Send + 'static,
 {
     let spawned = std::thread::Builder::new()
         .name("idl-emitter".into())
         .stack_size(EMITTER_STACK_BYTES)
         .spawn(move || {
             let _slot = slot;
-            emit(&source)
+            emit(&files)
         });
     let thread = match spawned {
         Ok(thread) => thread,

@@ -1092,6 +1092,30 @@ struct A;"#
             "/tests/fixtures/idl/first_program/lib.rs"
         ));
         let no_idl = format!("{first_lesson}macro_rules! m {{ () => {{}}; }}\n");
+        // The first lesson as the web app sends it for a deploy.
+        let deploy = vec![
+            (
+                "/src/lib.rs",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/idl/first_lesson_deploy/lib.rs"
+                )),
+            ),
+            (
+                "/src/_verify.rs",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/idl/first_lesson_deploy/_verify.rs"
+                )),
+            ),
+            (
+                "/src/_nonce.rs",
+                include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/idl/first_lesson_deploy/_nonce.rs"
+                )),
+            ),
+        ];
         let compiled = |success: bool| BuildResult {
             success,
             stderr: "warning: unused variable: `x`".into(),
@@ -1109,15 +1133,17 @@ struct A;"#
             idl: None,
             binary_b64: success.then(|| "AAEC".into()),
         };
-        // (source, build passed, IDL expected)
-        for (source, success, has_idl) in [
-            (first_lesson, true, true),
-            (no_idl.as_str(), true, false),
-            (first_lesson, false, false),
+        // (request files, build passed, IDL expected)
+        for (files, success, has_idl) in [
+            (vec![("/src/lib.rs", first_lesson)], true, true),
+            (vec![("/src/lib.rs", no_idl.as_str())], true, false),
+            (vec![("/src/lib.rs", first_lesson)], false, false),
+            (deploy.clone(), true, true),
+            (deploy.clone(), false, false),
         ] {
             let before = compiled(success);
             let slot = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
-            let files = make_files(&[("/src/lib.rs", source)]);
+            let files = make_files(&files);
             let after = attach_idl(before.clone(), &files, slot).await;
             assert_eq!(after.success, before.success);
             assert_eq!(after.stderr, before.stderr);
