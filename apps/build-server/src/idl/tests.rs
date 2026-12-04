@@ -880,6 +880,55 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
             "declare_id! that is not an address",
             base.replace("11111111111111111111111111111111", "not-an-address"),
         ),
+        // `anchor idl build` writes these two as `ping` and `Full` (checked with one run).
+        (
+            "doc line that is a path",
+            base.replace("    pub fn ping(", "    /// p::ping\n    pub fn ping("),
+        ),
+        (
+            "error message that is a path",
+            program(
+                "",
+                "",
+                "#[error_code]\npub enum E {\n    #[msg(\"state::Full\")]\n    Full,\n}",
+            ),
+        ),
+        // `anchor idl build` refuses these discriminators (checked with one run for the
+        // first case). The program builds.
+        (
+            "instruction discriminator that starts another",
+            base.replace(
+                "    use super::*;\n",
+                "    use super::*;\n    #[instruction(discriminator = [1])]\n    pub fn pong(_ctx: Context<Ping>) -> Result<()> {\n        Ok(())\n    }\n",
+            )
+            .replace(
+                "    pub fn ping(",
+                "    #[instruction(discriminator = [1, 2])]\n    pub fn ping(",
+            ),
+        ),
+        (
+            "empty instruction discriminator",
+            base.replace(
+                "    pub fn ping(",
+                "    #[instruction(discriminator = [])]\n    pub fn ping(",
+            ),
+        ),
+        (
+            "account discriminator of zeros only",
+            program(
+                "",
+                "    pub data: Account<'info, Data>,",
+                "#[account(discriminator = [0, 0])]\npub struct Data { pub x: u8 }",
+            ),
+        ),
+        (
+            "account discriminator the zero constraint can take for another",
+            program(
+                "",
+                "    pub data: Account<'info, Data>,\n    pub other: Account<'info, Other>,",
+                "#[account(discriminator = [0, 1])]\npub struct Data { pub x: u8 }\n#[account(discriminator = [2])]\npub struct Other { pub x: u8 }",
+            ),
+        ),
     ];
     for (name, source) in cases {
         assert_ne!(source, base, "{name}: the case changes nothing");
@@ -897,6 +946,27 @@ fn common_program_forms_still_get_an_idl() {
         (
             "doc comment that names cfg",
             program("", "", "/// Not behind #[cfg(test)].\npub const A: u8 = 1;"),
+        ),
+        (
+            "doc line and error message with a path in a sentence",
+            program(
+                "",
+                "",
+                "#[error_code]\npub enum E {\n    /// Set by p::ping.\n    #[msg(\"Use state::Full first\")]\n    Full,\n}",
+            )
+            .replace("    pub fn ping(", "    /// Calls p::ping once.\n    pub fn ping("),
+        ),
+        (
+            "custom discriminators that do not collide",
+            program(
+                "",
+                "    pub data: Account<'info, Data>,",
+                "#[account(discriminator = [1])]\npub struct Data { pub x: u8 }",
+            )
+            .replace(
+                "    pub fn ping(",
+                "    #[instruction(discriminator = [7])]\n    pub fn ping(",
+            ),
         ),
         (
             "System imported from anchor_lang",

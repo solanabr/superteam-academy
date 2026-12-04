@@ -14,6 +14,7 @@ use {
     anchor_syn::{AccountField, AccountsStruct, Field, SeedsExpr, SysvarTy, Ty},
     anyhow::{anyhow, bail, Result},
     quote::ToTokens,
+    regex::Regex,
     sha2::{Digest, Sha256},
     std::collections::{BTreeMap, BTreeSet},
     syn::ext::IdentExt,
@@ -534,6 +535,7 @@ impl<'a> Emitter<'a> {
             // Left out on purpose: the call panel does not read `#[constant]` items.
             constants: vec![],
         };
+        after_join(&idl)?;
         Ok(Emitted {
             idl,
             omitted_pdas: self.omitted_pdas,
@@ -1101,6 +1103,73 @@ impl<'a> Emitter<'a> {
         }
         literal(self.src.consts.get(name)?)
     }
+}
+
+/// The steps `anchor idl build` runs on the IDL after it joins the parts: anchor-lang-idl
+/// 0.1.4 `convert_module_paths`, then `verify`.
+fn after_join(idl: &spec::Idl) -> Result<()> {
+    // `convert_module_paths` writes each JSON string that is a whole path (`a::b::Name`)
+    // as `Name`, unless another path ends in `Name`. In its input, each type has its full
+    // path as its name, which the emitter does not know. The emitter's own names never
+    // have `::`, so a match is a doc line or an error message.
+    let text = serde_json::to_string(idl)?;
+    if Regex::new(r#""(\w+::)+(\w+)""#)?.is_match(&text) {
+        bail!("a doc line or error message is a path, which `anchor idl build` rewrites");
+    }
+    verify(idl)
+}
+
+/// anchor-lang-idl 0.1.4 `verify`. When it fails, `anchor idl build` writes no IDL.
+fn verify(idl: &spec::Idl) -> Result<()> {
+    let accounts: Vec<(&str, &[u8])> = idl
+        .accounts
+        .iter()
+        .map(|a| (a.name.as_str(), a.discriminator.as_slice()))
+        .collect();
+    let events: Vec<(&str, &[u8])> = idl
+        .events
+        .iter()
+        .map(|e| (e.name.as_str(), e.discriminator.as_slice()))
+        .collect();
+    let instructions: Vec<(&str, &[u8])> = idl
+        .instructions
+        .iter()
+        .map(|i| (i.name.as_str(), i.discriminator.as_slice()))
+        .collect();
+    let kinds = [
+        ("account", &accounts),
+        ("event", &events),
+        ("instruction", &instructions),
+    ];
+    for (kind, items) in kinds {
+        if let Some((name, _)) = items.iter().find(|(_, disc)| disc.is_empty()) {
+            bail!("{kind} `{name}` has an empty discriminator");
+        }
+    }
+    for (kind, items) in kinds {
+        for (outer, outer_disc) in items {
+            let inner = items
+                .iter()
+                .find(|(inner, inner_disc)| inner != outer && outer_disc.starts_with(inner_disc));
+            if let Some((inner, _)) = inner {
+                bail!("the discriminators of {kind}s `{outer}` and `{inner}` are ambiguous");
+            }
+        }
+    }
+    if let Some((name, _)) = accounts
+        .iter()
+        .find(|(_, disc)| disc.iter().all(|b| *b == 0))
+    {
+        bail!("account `{name}` has a discriminator of zeros only");
+    }
+    // The `zero` constraint checks that the first bytes of an account are zero.
+    for (name, disc) in &accounts {
+        let zeros = disc.iter().take_while(|b| **b == 0).count();
+        if let Some((other, _)) = accounts.iter().find(|(_, d)| d.len() <= zeros) {
+            bail!("the `zero` constraint can take account `{name}` for `{other}`");
+        }
+    }
+    Ok(())
 }
 
 fn const_seed(value: Vec<u8>) -> Seed {

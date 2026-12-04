@@ -28,6 +28,11 @@
 //! - a `#[cfg]` or `#[cfg_attr]` attribute anywhere in a file the emitter reads;
 //! - a custom discriminator that is not a literal (`discriminator = MY_DISC`), and an
 //!   account namespace (`#[account("ns")]`);
+//! - discriminators that `anchor idl build` refuses: an empty one, two where one starts
+//!   with the other, an account discriminator of zeros only, or one that the `zero`
+//!   constraint can take for another account;
+//! - a doc line or an error message that is a whole path (`state::Full`), which
+//!   `anchor idl build` rewrites;
 //! - an IDL type from another crate or behind a path (`state::Config`), a tuple, a
 //!   reference, an array whose length is not a literal, or a type with no
 //!   `AnchorSerialize`;
