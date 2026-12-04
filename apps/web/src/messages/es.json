@@ -1010,7 +1010,7 @@
     },
     "paused": {
       "fundingTitle": "La financiación de la billetera está en pausa",
-      "fundingBody": "Por ahora no necesitas SOL en esta lección. El despliegue desde la lección vuelve pronto.",
+      "fundingBody": "Por ahora no necesitas SOL en esta lección.",
       "deployTitle": "El despliegue desde la lección vuelve pronto",
       "deployBody": "Aún puedes completar esta lección con los demás pasos de esta página.",
       "explorerTitle": "El envío de transacciones desde la lección vuelve pronto",
