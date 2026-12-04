@@ -62,6 +62,8 @@
 //! - `System`, a sysvar, `ID` or `id` that the crate defines itself;
 //! - a const that a seed or an `address` reads, when a function of the crate has the
 //!   same name;
+//! - a seed that `anchor idl build` runs and that reads a bare `accounts` or `types`,
+//!   which there means a parameter of its own function;
 //! - `LazyAccount`, `InterfaceAccount`, `Migration`, associated-token constraints and
 //!   `#[event_cpi]`;
 //! - two items with one name, more than one `#[program]` or `#[error_code]`, no

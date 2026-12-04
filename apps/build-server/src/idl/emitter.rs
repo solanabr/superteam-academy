@@ -68,10 +68,12 @@ const ANCHOR_NAMES: &[&str] = &[
     "Box",
 ];
 
-/// The type and value names of `anchor_lang::prelude` in anchor-lang 1.1.2
+/// Type and value names that `anchor_lang::prelude` in anchor-lang 1.1.2 brings in
 /// (`src/lib.rs`, `pub mod prelude`), with the names of its glob re-exports: the
 /// modules of `anchor_lang::solana_program` and the items of `anchor-lang-error`. Its
-/// other globs export macros only.
+/// other globs export macros only. The list leaves out the modules `error` and `event`,
+/// which the prelude also brings in, so that a crate can have `mod error;`. The emitter
+/// reads no path through a module, so the two names do not change an IDL.
 const PRELUDE_NAMES: &[&str] = &[
     "LazyAccount",
     "IdlBuild",
@@ -216,6 +218,19 @@ impl UsePath {
     fn text(&self) -> String {
         self.segments.join("::")
     }
+
+    /// The error for an import that the emitter refuses.
+    fn refused(&self) -> anyhow::Error {
+        if self.segments.is_empty() {
+            anyhow!("import of the crate `{}` is not supported", self.name)
+        } else {
+            anyhow!(
+                "import of `{}` from `{}` is not supported",
+                self.name,
+                self.text()
+            )
+        }
+    }
 }
 
 impl Source {
@@ -251,10 +266,7 @@ fn check_names(src: &Source) -> Result<()> {
             || src.item_names.contains(name)
             || src.module_names.contains(name);
         if taken {
-            bail!(
-                "import of `{name}` from `{}` is not supported",
-                import.text()
-            );
+            return Err(import.refused());
         }
     }
     Ok(())
@@ -455,14 +467,15 @@ fn read_module_file(
 /// Every other `use` gives no IDL.
 fn collect_use(tree: &syn::UseTree, path: &mut UsePath, src: &mut Source) -> Result<()> {
     let from_other_crate = |path: &UsePath, name: &str| -> Result<UsePath> {
-        let root = path.segments.first().map_or(name, String::as_str);
-        if !EXTERN_CRATES.contains(&root) {
-            bail!("import of `{name}` from `{}` is not supported", path.text());
-        }
-        Ok(UsePath {
+        let import = UsePath {
             segments: path.segments.clone(),
             name: name.to_owned(),
-        })
+        };
+        let root = import.segments.first().unwrap_or(&import.name);
+        if !EXTERN_CRATES.contains(&root.as_str()) {
+            return Err(import.refused());
+        }
+        Ok(import)
     };
     match tree {
         syn::UseTree::Path(p) => {
@@ -1446,12 +1459,20 @@ impl<'a> Emitter<'a> {
                         account: None,
                     }))
                 }
-                Some(name) => match self.const_bytes(&name)? {
-                    Some(bytes) => const_seed(bytes),
-                    None => needs_evaluation(),
-                },
+                Some(name) => {
+                    check_seed_names(expr)?;
+                    match self.const_bytes(&name)? {
+                        Some(bytes) => const_seed(bytes),
+                        None => needs_evaluation(),
+                    }
+                }
                 None => needs_evaluation(),
             },
+            // anchor-syn runs a call with no arguments, such as `System::id()`.
+            syn::Expr::Call(c) if c.args.is_empty() => {
+                check_seed_names(expr)?;
+                needs_evaluation()
+            }
             syn::Expr::MethodCall(_) => self.method_seed(expr, s, scope)?,
             _ => needs_evaluation(),
         })
@@ -1463,7 +1484,11 @@ impl<'a> Emitter<'a> {
     /// first `.`, and the path adds the fields up to the first `()`. A single field
     /// named `key` is dropped from the path.
     fn method_seed(&self, expr: &syn::Expr, s: &AccountsStruct, scope: &Scope) -> Result<Seed> {
-        let needs_evaluation = || Ok(Seed::Omit("a seed needs evaluation".into()));
+        // anchor-syn runs each seed here that is not an argument or a field.
+        let needs_evaluation = || {
+            check_seed_names(expr)?;
+            Ok(Seed::Omit("a seed needs evaluation".into()))
+        };
         let mut chain = vec![];
         let mut cur = expr;
         let base = loop {
@@ -1521,6 +1546,7 @@ impl<'a> Emitter<'a> {
                 if !only_byte_views {
                     return needs_evaluation();
                 }
+                check_seed_names(expr)?;
                 match self.const_bytes(&name)? {
                     Some(bytes) => Ok(const_seed(bytes)),
                     None => needs_evaluation(),
@@ -1573,6 +1599,46 @@ impl<'a> Emitter<'a> {
             }
         }
         Ok(self.crate_const(name)?.and_then(literal))
+    }
+}
+
+/// anchor-syn runs a seed that is not an argument or a field inside
+/// `__anchor_private_gen_idl_accounts(accounts, types)` (anchor-syn 1.1.2
+/// `idl/accounts.rs`). There a bare `accounts` or `types` means the function's
+/// parameter, so `anchor idl build` writes no IDL. A name after `.`, `::` or `'`, or
+/// before `:` or `!`, is a field, a path segment, a label or a macro, not the parameter.
+fn check_seed_names(expr: &syn::Expr) -> Result<()> {
+    use proc_macro2::{TokenStream, TokenTree};
+    fn find(tokens: TokenStream) -> Option<String> {
+        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+        let punct = |i: Option<usize>| match i.and_then(|i| tokens.get(i)) {
+            Some(TokenTree::Punct(p)) => Some(p.as_char()),
+            _ => None,
+        };
+        for (i, token) in tokens.iter().enumerate() {
+            match token {
+                TokenTree::Group(g) => {
+                    if let Some(name) = find(g.stream()) {
+                        return Some(name);
+                    }
+                }
+                TokenTree::Ident(ident) if ident == "accounts" || ident == "types" => {
+                    let after = matches!(punct(i.checked_sub(1)), Some('.' | ':' | '\''));
+                    let before = matches!(punct(Some(i + 1)), Some(':' | '!'));
+                    if !after && !before {
+                        return Some(ident.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    match find(expr.to_token_stream()) {
+        Some(name) => bail!(
+            "a seed reads `{name}`, a parameter of the function in which `anchor idl build` runs seeds"
+        ),
+        None => Ok(()),
     }
 }
 

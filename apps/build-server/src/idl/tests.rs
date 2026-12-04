@@ -1169,6 +1169,52 @@ fn programs_the_emitter_does_not_cover_get_no_idl() {
             "import of `Pubkey` from `solana_program::pubkey` is not supported",
         ),
         (
+            "import of a crate with a prelude name",
+            program("", "", "use borsh;"),
+            "import of the crate `borsh` is not supported",
+        ),
+        (
+            "import of a crate that is not a dependency",
+            program("", "", "use solana_program;"),
+            "import of the crate `solana_program` is not supported",
+        ),
+        (
+            "const seed named `types`",
+            program(
+                "",
+                "    #[account(seeds = [types], bump)]\n    pub pda: SystemAccount<'info>,",
+                "#[allow(non_upper_case_globals)]\npub const types: &[u8] = b\"t\";",
+            ),
+            "a seed reads `types`, a parameter of the function in which `anchor idl build` runs seeds",
+        ),
+        (
+            "const seed named `types` with as_ref",
+            program(
+                "",
+                "    #[account(seeds = [types.as_ref()], bump)]\n    pub pda: SystemAccount<'info>,",
+                "#[allow(non_upper_case_globals)]\npub const types: &[u8] = b\"t\";",
+            ),
+            "a seed reads `types`",
+        ),
+        (
+            "const seed named `accounts` with as_ref",
+            program(
+                "",
+                "    #[account(seeds = [accounts.as_ref()], bump)]\n    pub pda: SystemAccount<'info>,",
+                "#[allow(non_upper_case_globals)]\npub const accounts: &[u8] = b\"a\";",
+            ),
+            "a seed reads `accounts`",
+        ),
+        (
+            "seed from a function named `accounts`",
+            program(
+                "",
+                "    #[account(seeds = [accounts()], bump)]\n    pub pda: SystemAccount<'info>,",
+                "pub fn accounts() -> [u8; 1] {\n    [1]\n}",
+            ),
+            "a seed reads `accounts`",
+        ),
+        (
             "identifier over the length limit",
             program(&format!(", a: {}", "T".repeat(MAX_IDENT_BYTES + 1)), "", ""),
             "an identifier of 129 bytes is over the limit of 128",
@@ -1469,6 +1515,14 @@ fn common_program_forms_still_get_an_idl() {
                 "",
                 "    /// CHECK: test\n    #[account(address = crate::ID)]\n    pub me: UncheckedAccount<'info>,\n    /// CHECK: test\n    #[account(address = ADMIN)]\n    pub admin: UncheckedAccount<'info>,",
                 "pub const ADMIN: Pubkey = pubkey!(\"Vote111111111111111111111111111111111111111\");",
+            ),
+        ),
+        (
+            "seeds from a field named `accounts` and a module named `types`",
+            program(
+                "",
+                "    pub accounts: Signer<'info>,\n    #[account(seeds = [accounts.key().as_ref(), types::SEED.as_ref()], bump)]\n    pub pda: SystemAccount<'info>,",
+                "pub mod types {\n    pub const SEED: &[u8] = b\"s\";\n}",
             ),
         ),
     ];
