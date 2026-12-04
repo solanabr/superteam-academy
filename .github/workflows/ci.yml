@@ -353,13 +353,13 @@ jobs:
 
   # ── Build-server image: full Docker bake (#614) ─────────────────────────────
   # Proves what fmt/clippy/test cannot: the host toolchain install, the Agave
-  # install, the `cargo-build-sbf --tools-version v1.54` pre-cache of the
-  # anchor template in programs/ (an independent crate no other job compiles),
+  # install, the `cargo-build-sbf` pre-cache of the anchor template in
+  # programs/ (an independent crate no other job compiles),
   # and the setuid-strip verification — all baked into the Dockerfile. Build
-  # only: no push, no registry, no credentials. The deep runtime check (POST a
-  # real submission to /build) stays an enable-time gate per #610; the smoke
-  # here just boots the image under the production runtime contract
-  # (read-only rootfs, tmpfs /tmp) and hits the public /health.
+  # only: no push, no registry, no credentials. The smoke boots the image under
+  # the production runtime contract (read-only rootfs, tmpfs /tmp) and hits the
+  # public /health, then posts one program to /build with no network and
+  # checks the artifact.
   build-server-image:
     name: Build server (docker build · smoke)
     runs-on: ubuntu-latest
@@ -407,6 +407,60 @@ jobs:
           docker rm -f bs-smoke >/dev/null
           if [ -z "$ok" ]; then
             echo "::error::/health did not respond within 30s under --read-only rootfs"
+            exit 1
+          fi
+
+      # One real build under the same runtime flags and with no network: the
+      # image must already hold the toolchain and the compiled dependencies.
+      # The artifact must be SBPF v3 (ELF e_flags, bytes 48-51), and the text a
+      # learner sees must carry no line about the build tool itself.
+      - name: Smoke test (no network · /build makes SBPF v3)
+        run: |
+          docker run -d --name bs-build --network none --read-only --tmpfs /tmp:exec \
+            -e BUILDS_DIR=/tmp/academy-builds -e ACADEMY_API_KEY=ci-smoke \
+            academy-build-server:ci
+          ok=""
+          for _ in $(seq 1 30); do
+            if docker exec bs-build curl -sf http://127.0.0.1:8080/health >/dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ -z "$ok" ]; then
+            docker logs bs-build
+            echo "::error::/health did not respond within 30s with no network"
+            exit 1
+          fi
+
+          jq -n --rawfile source apps/build-server/tests/fixtures/anchor_counter.rs \
+            '{files: [["/src/lib.rs", $source]]}' > request.json
+          started=$(date +%s)
+          docker exec -i bs-build curl -s -m 900 -w '\n%{http_code}' \
+            -X POST -H 'content-type: application/json' -H 'x-api-key: ci-smoke' \
+            --data-binary @- http://127.0.0.1:8080/build < request.json > raw.txt || true
+          status=$(tail -n 1 raw.txt)
+          sed '$d' raw.txt > response.json
+          echo "POST /build: HTTP $status in $(( $(date +%s) - started ))s"
+          docker logs bs-build > server.log 2>&1
+          docker rm -f bs-build >/dev/null
+
+          jq -r '.stderr // ""' response.json > build-stderr.txt || true
+          echo "--- build output returned to the learner ($(wc -l < build-stderr.txt) lines)"
+          cat build-stderr.txt
+          echo "--- server log (last 40 lines)"
+          tail -n 40 server.log
+
+          if [ "$status" != "200" ] || [ "$(jq -r '.success' response.json 2>/dev/null)" != "true" ]; then
+            echo "::error::the build did not succeed with no network"
+            exit 1
+          fi
+          jq -r '.binary_b64' response.json | base64 -d > program.so
+          flags=$(od -An -tx1 -j48 -N4 program.so | tr -d ' \n')
+          echo "program.so: $(wc -c < program.so) bytes, e_flags bytes 48-51 = $flags"
+          if [ "$flags" != "03000000" ]; then
+            echo "::error::the artifact is not SBPF v3 (e_flags $flags)"
+            exit 1
+          fi
+          if grep -Eiq 'cargo-build-sbf|cargo_build_sbf|Solana CLI' build-stderr.txt; then
+            echo "::error::the build output names the build tool"
             exit 1
           fi
 
