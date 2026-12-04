@@ -57,6 +57,31 @@ fn compiler_env(parent: impl Iterator<Item = (String, String)>) -> Vec<(String, 
         .collect()
 }
 
+/// The SBPF version of every artifact. Devnet refuses to deploy v0, v1 and v2
+/// (SIMD-0500).
+const SBPF_ARCH: &str = "v3";
+
+/// The platform-tools version every build uses. v1.56 is the minimum Anza gives
+/// for SBPF v3, and it keeps rustc 1.89.
+const TOOLS_VERSION: &str = "v1.56";
+
+/// The arguments of one `cargo-build-sbf` run. `--arch` and `--tools-version`
+/// are the ones the Dockerfile pre-cache line passes, so the image already
+/// holds the toolchain and the dependencies compiled for this target.
+fn cargo_build_sbf_args<'a>(manifest_path: &'a str, out_dir: &'a str) -> [&'a str; 9] {
+    [
+        "--arch",
+        SBPF_ARCH,
+        "--tools-version",
+        TOOLS_VERSION,
+        "--manifest-path",
+        manifest_path,
+        "--sbf-out-dir",
+        out_dir,
+        "--offline",
+    ]
+}
+
 const BLOCKED_PATTERNS: &[&str] = &[
     "std::process",
     "std::fs::",
@@ -517,15 +542,7 @@ impl BuildService {
         let mut child = match Command::new("cargo-build-sbf")
             .env_clear()
             .envs(compiler_env(parent_env))
-            .args([
-                "--tools-version",
-                "v1.54",
-                "--manifest-path",
-                &manifest_str,
-                "--sbf-out-dir",
-                &build_dir_str,
-                "--offline",
-            ])
+            .args(cargo_build_sbf_args(&manifest_str, &build_dir_str))
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -995,6 +1012,34 @@ struct A;"#
         let names: Vec<&str> = kept.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(names, ["PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME"]);
         assert!(kept.iter().all(|(_, v)| v != "dummy-marker"));
+    }
+
+    #[test]
+    fn build_command_targets_sbpf_v3_like_the_dockerfile_pre_cache() {
+        assert_eq!(
+            cargo_build_sbf_args("/b/Cargo.toml", "/b"),
+            [
+                "--arch",
+                "v3",
+                "--tools-version",
+                "v1.56",
+                "--manifest-path",
+                "/b/Cargo.toml",
+                "--sbf-out-dir",
+                "/b",
+                "--offline",
+            ]
+        );
+
+        let dockerfile = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Dockerfile"));
+        let pre_cache = format!(
+            "RUN cargo-build-sbf --arch {SBPF_ARCH} --tools-version {TOOLS_VERSION} \
+             --manifest-path programs/Cargo.toml"
+        );
+        assert!(
+            dockerfile.lines().any(|line| line == pre_cache),
+            "the Dockerfile pre-cache line must be: {pre_cache}"
+        );
     }
 
     #[test]
