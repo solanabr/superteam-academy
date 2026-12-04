@@ -11,7 +11,7 @@ import { setDeclareId } from "@/lib/challenge/declare-id";
 
 /** The Anchor version of the build server's template. */
 export const IDL_PROJECT_ANCHOR_VERSION = "1.1.2";
-/** The build server's crate name. The IDL's `metadata.name` is its snake case. */
+/** The build server's crate name. The IDL takes its name from the `#[program]` module. */
 export const IDL_PROJECT_CRATE = "academy-program";
 export const IDL_PROJECT_ZIP_NAME = "academy-program.zip";
 
