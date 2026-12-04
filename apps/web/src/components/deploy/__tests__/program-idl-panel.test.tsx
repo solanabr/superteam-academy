@@ -191,6 +191,16 @@ describe("ProgramIdlPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens the build steps from the panel", () => {
+    renderPanel();
+    fireEvent.click(
+      screen.getByRole("button", { name: "How to build the IDL" })
+    );
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      "Build the IDL on your machine"
+    );
+  });
+
   it("offers the .so only while the build is in this page", () => {
     const { unmount } = renderPanel();
     expect(

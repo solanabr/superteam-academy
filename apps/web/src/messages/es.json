@@ -1052,6 +1052,22 @@
       "added": "El panel de llamadas usa el IDL que agregaste. Se queda en este navegador.",
       "remove": "Quitar IDL",
       "privacy": "El IDL se queda en este navegador. No se envía a la Academy y no cuenta para la lección.",
+      "build": {
+        "open": "Cómo generar el IDL",
+        "title": "Genera el IDL en tu máquina",
+        "needs": "Necesitas Rust y la Anchor CLI {version}. No necesitas la Solana CLI.",
+        "runsCode": "El build compila el proyecto y ejecuta su código en tu máquina. El proyecto contiene el código que escribiste en el editor.",
+        "stepRust": "Instala Rust.",
+        "stepAvm": "Instala avm, el gestor de versiones de Anchor.",
+        "stepAnchor": "Instala la Anchor CLI {version} y selecciona esa versión.",
+        "stepBuild": "Descomprime {zip}. En la carpeta {folder}, ejecuta:",
+        "stepAdd": "Agrega el idl.json de la carpeta {folder} a esta página.",
+        "firstBuild": "El primer build descarga y compila Anchor.",
+        "windows": "En Windows, usa WSL.",
+        "guide": "Guía de instalación de Anchor",
+        "copy": "Copiar el comando del paso {step}",
+        "copied": "Copiado"
+      },
       "refused": {
         "tooLarge": "Este archivo pesa más de 200 KB. El IDL de un programa de lección pesa pocos KB.",
         "notJson": "Este archivo no es JSON. Agrega el idl.json que generó anchor idl build.",

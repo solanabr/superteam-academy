@@ -41,12 +41,23 @@ no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
 idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
 
 [dependencies]
 anchor-lang = { version = "=${IDL_PROJECT_ANCHOR_VERSION}", features = ["init-if-needed"] }
 borsh = "1.5.7"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
 `;
 
+/**
+ * `[programs.localnet]` must be present. Without it the Anchor CLI makes a new
+ * program key on the first build and writes it over `declare_id!`, and the IDL
+ * then carries an address that is not the deployed program's.
+ */
 function anchorToml(programId: string): string {
   return `[toolchain]
 anchor_version = "${IDL_PROJECT_ANCHOR_VERSION}"
@@ -54,6 +65,9 @@ anchor_version = "${IDL_PROJECT_ANCHOR_VERSION}"
 [features]
 resolution = true
 skip-lint = false
+
+[programs.localnet]
+academy_program = "${programId}"
 
 [programs.devnet]
 academy_program = "${programId}"

@@ -38,6 +38,20 @@ describe("buildIdlProjectFiles", () => {
     expect(files["Anchor.toml"]).toContain(`academy_program = "${PROGRAM_ID}"`);
   });
 
+  it("names the program for localnet, so the CLI keeps the program id", () => {
+    expect(files["Anchor.toml"]).toContain(
+      `[programs.localnet]\nacademy_program = "${PROGRAM_ID}"`
+    );
+  });
+
+  it("declares the cfg names the Anchor macros use, so the build prints no warning", () => {
+    const cargo = files["programs/academy-program/Cargo.toml"]!;
+    for (const feature of ["anchor-debug", "custom-heap", "custom-panic"]) {
+      expect(cargo).toContain(`${feature} = []`);
+    }
+    expect(cargo).toContain(`check-cfg = ['cfg(target_os, values("solana"))']`);
+  });
+
   it("leaves out the verification harness", () => {
     expect(lib).not.toContain(HARNESS_MARKER);
     expect(lib).not.toContain("mod verify");

@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { IdlBuildDialog } from "./idl-build-dialog";
 
 const GenericProgramExplorer = dynamic(
   () =>
@@ -186,6 +187,7 @@ export function ProgramIdlPanel({
               {t("downloadBinary")}
             </Button>
           )}
+          <IdlBuildDialog />
         </div>
         {!source && (
           <p className="text-xs text-muted-foreground">{t("noSource")}</p>
