@@ -28,7 +28,6 @@ import {
 import {
   resolveAllAccounts,
   type IdlAccountDef,
-  type ResolvedAccount,
 } from "@/lib/solana/account-resolver";
 import { DeployPausedNotice } from "./deploy-paused-notice";
 import { LabKeyNote } from "./lab-key-note";
@@ -58,6 +57,11 @@ interface ArgValue {
   type: string;
   value: string;
 }
+
+/** What the panel shows after a call: the decoded account, or that there is none. */
+type AccountView =
+  | { kind: "decoded"; typeName: string; fields: Record<string, unknown> }
+  | { kind: "empty" };
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -97,11 +101,17 @@ function coerceArgValue(
       return new BN(value);
     case "bool":
       return value === "true";
+    case "pubkey":
     case "publicKey":
       return new PublicKey(value);
     default:
       return value;
   }
+}
+
+/** Current IDLs name the address type `pubkey`. Older ones name it `publicKey`. */
+function isPubkeyType(t: string): boolean {
+  return t === "pubkey" || t === "publicKey";
 }
 
 /** Check if an IDL arg type is numeric */
@@ -112,6 +122,40 @@ function isNumericType(t: string): boolean {
 /** Check if an IDL arg type needs BN (> 32 bits) */
 function isBigNumType(t: string): boolean {
   return /^[ui](64|128)$/.test(t);
+}
+
+/**
+ * Name the IDL account type whose discriminator starts the account data.
+ * Returns null when no type matches.
+ */
+function matchAccountType(idl: Idl, data: Buffer): string | null {
+  const accounts =
+    (idl as { accounts?: { name: string; discriminator?: number[] }[] })
+      .accounts ?? [];
+  for (const acc of accounts) {
+    const disc = acc.discriminator;
+    if (!Array.isArray(disc) || disc.length === 0) continue;
+    if (data.length < disc.length) continue;
+    if (disc.every((byte, i) => data[i] === byte)) return acc.name;
+  }
+  return null;
+}
+
+/** Turn decoded fields into values the panel can print. */
+function toDisplayFields(
+  decoded: Record<string, unknown>
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(decoded)) {
+    if (val instanceof BN) {
+      fields[key] = val.toString();
+    } else if (val instanceof PublicKey) {
+      fields[key] = val.toBase58();
+    } else {
+      fields[key] = val;
+    }
+  }
+  return fields;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,11 +247,8 @@ export function GenericProgramExplorer({
   const [programError, setProgramError] = useState<ProgramError | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [walletError, setWalletError] = useState(false);
-  // Account data display
-  const [accountData, setAccountData] = useState<Record<
-    string,
-    Record<string, unknown>
-  > | null>(null);
+  // Account data display. Null until the first confirmed call.
+  const [accountView, setAccountView] = useState<AccountView | null>(null);
   const [accountDataLoading, setAccountDataLoading] = useState(false);
   const [lastFetchedAt, setLastFetchedAt] = useState(0);
   const [expandedTx, setExpandedTx] = useState<string | null>(null);
@@ -301,57 +342,45 @@ export function GenericProgramExplorer({
   // ---------------------------------------------------------------------------
 
   const fetchAccountData = useCallback(
-    async (accountPubkey: PublicKey, accountTypeName: string) => {
-      if (!connection || !accountCoder) return;
+    async (accountPubkey: PublicKey) => {
+      if (!idl || !accountCoder) {
+        setAccountView({ kind: "empty" });
+        return;
+      }
 
       setAccountDataLoading(true);
       try {
         const info = await connection.getAccountInfo(accountPubkey);
+        setLastFetchedAt(Date.now());
         if (!info) {
-          setAccountData(null);
+          setAccountView({ kind: "empty" });
           return;
         }
 
-        try {
-          const decoded = accountCoder.accounts.decode(
-            accountTypeName,
-            Buffer.from(info.data)
-          );
-          // Convert BN values to strings for display
-          const displayData: Record<string, unknown> = {};
-          for (const [key, val] of Object.entries(
-            decoded as Record<string, unknown>
-          )) {
-            if (
-              val !== null &&
-              typeof val === "object" &&
-              "toString" in val &&
-              val instanceof BN
-            ) {
-              displayData[key] = (val as BN).toString();
-            } else if (
-              val !== null &&
-              typeof val === "object" &&
-              val instanceof PublicKey
-            ) {
-              displayData[key] = (val as PublicKey).toBase58();
-            } else {
-              displayData[key] = val;
-            }
-          }
-          setAccountData({ [accountTypeName]: displayData });
-        } catch {
-          // If BorshCoder fails, show raw hex
-          setAccountData(null);
+        // The first bytes of the data say which account type it holds.
+        const data = Buffer.from(info.data);
+        const typeName = matchAccountType(idl, data);
+        if (!typeName) {
+          setAccountView({ kind: "empty" });
+          return;
         }
-        setLastFetchedAt(Date.now());
+        const decoded = accountCoder.accounts.decodeUnchecked(
+          typeName,
+          data
+        ) as Record<string, unknown>;
+        setAccountView({
+          kind: "decoded",
+          typeName,
+          fields: toDisplayFields(decoded),
+        });
       } catch {
-        // fetch failed
+        // The read or the decode failed: there is no data to show.
+        setAccountView({ kind: "empty" });
       } finally {
         setAccountDataLoading(false);
       }
     },
-    [connection, accountCoder]
+    [connection, idl, accountCoder]
   );
 
   // ---------------------------------------------------------------------------
@@ -557,20 +586,17 @@ export function GenericProgramExplorer({
           },
         ]);
 
-        // Auto-refresh account data after confirmed tx (1.5s delay)
-        const mutAccount = resolutions.find(
-          (r): r is { resolved: true; account: ResolvedAccount } =>
-            r.resolved && r.account.isWritable && !r.account.isSigner
-        );
+        // Read the first writable non-signer account the call used, 1.5s
+        // after it confirms. An address the learner entered counts.
+        const mutAccount = keys.find((k) => k.isWritable && !k.isSigner);
         if (mutAccount) {
-          const types = (idl as { types?: { name: string }[] }).types;
-          if (types && types.length > 0) {
-            const pubkey = mutAccount.account.pubkey;
-            const typeName = types[0]!.name;
-            setTimeout(() => {
-              fetchAccountData(pubkey, typeName);
-            }, 1500);
-          }
+          const pubkey = mutAccount.pubkey;
+          setTimeout(() => {
+            fetchAccountData(pubkey);
+          }, 1500);
+        } else {
+          // The call wrote to no account. Data from an earlier call stays.
+          setAccountView((prev) => prev ?? { kind: "empty" });
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -838,7 +864,7 @@ export function GenericProgramExplorer({
                                   }));
                                 }}
                                 placeholder={
-                                  rawType === "publicKey"
+                                  isPubkeyType(rawType)
                                     ? t("base58AddressPlaceholder")
                                     : isBigNumType(rawType)
                                       ? "0 (string-backed BN)"
@@ -847,7 +873,7 @@ export function GenericProgramExplorer({
                                 className="flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs"
                               />
                             )}
-                            {rawType === "publicKey" && (
+                            {isPubkeyType(rawType) && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -972,13 +998,13 @@ export function GenericProgramExplorer({
         )}
 
         {/* Account data display */}
-        {accountData && (
+        {accountView && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold">
                 {t("accountData") || "Account Data"}
               </h3>
-              {lastFetchedAt > 0 && (
+              {accountView.kind === "decoded" && lastFetchedAt > 0 && (
                 <span className="text-[10px] text-muted-foreground">
                   {t("lastFetched", {
                     seconds: String(
@@ -990,32 +1016,31 @@ export function GenericProgramExplorer({
             </div>
             {accountDataLoading ? (
               <div className="bg-muted/30 h-16 animate-pulse rounded-lg" />
-            ) : (
-              Object.entries(accountData).map(([typeName, fields]) => (
-                <div
-                  key={typeName}
-                  className="bg-muted/30 rounded-lg p-3 text-xs"
-                >
-                  <h4 className="mb-2 font-semibold text-foreground">
-                    {typeName}
-                  </h4>
-                  <div className="space-y-1">
-                    {Object.entries(fields).map(([field, value]) => (
-                      <div
-                        key={field}
-                        className="flex items-center justify-between"
-                      >
-                        <span className="text-muted-foreground">{field}</span>
-                        <span className="font-mono">
-                          {typeof value === "string" && value.length > 20
-                            ? truncateAddress(value)
-                            : String(value)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+            ) : accountView.kind === "decoded" ? (
+              <div className="bg-muted/30 rounded-lg p-3 text-xs">
+                <h4 className="mb-2 font-semibold text-foreground">
+                  {accountView.typeName}
+                </h4>
+                <div className="space-y-1">
+                  {Object.entries(accountView.fields).map(([field, value]) => (
+                    <div
+                      key={field}
+                      className="flex items-center justify-between"
+                    >
+                      <span className="text-muted-foreground">{field}</span>
+                      <span className="font-mono">
+                        {typeof value === "string" && value.length > 20
+                          ? truncateAddress(value)
+                          : String(value)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t("noAccountData")}
+              </p>
             )}
           </div>
         )}

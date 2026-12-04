@@ -971,7 +971,8 @@
       "accountNotResolved": "La cuenta \"{name}\" no está resuelta. Proporciona una clave pública.",
       "base58AddressPlaceholder": "Dirección Base58...",
       "publicKeyPlaceholder": "Clave pública...",
-      "myWallet": "Mi billetera"
+      "myWallet": "Mi billetera",
+      "noAccountData": "No hay datos de cuenta para mostrar."
     },
     "capstone": {
       "journeyTitle": "Tu Camino",

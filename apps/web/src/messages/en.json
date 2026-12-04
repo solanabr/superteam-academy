@@ -971,7 +971,8 @@
       "accountNotResolved": "Account \"{name}\" is not resolved. Please provide a public key.",
       "base58AddressPlaceholder": "Base58 address...",
       "publicKeyPlaceholder": "PublicKey...",
-      "myWallet": "My wallet"
+      "myWallet": "My wallet",
+      "noAccountData": "No account data to show."
     },
     "capstone": {
       "journeyTitle": "Your Journey",

@@ -179,7 +179,9 @@ export function resolveAccount(
           }
           throw new Error(`Cannot auto-resolve PDA seed: ${seed.path}`);
         }
-        return Buffer.alloc(0);
+        // An arg seed, or a kind this resolver does not know. Leaving it
+        // out would derive a different address.
+        throw new Error(`Cannot auto-resolve PDA seed: ${seed.kind}`);
       });
 
       const [pda] = PublicKey.findProgramAddressSync(
@@ -198,7 +200,12 @@ export function resolveAccount(
         },
       };
     } catch {
-      // If PDA derivation fails, fall through to keypair/manual resolution
+      // The address is a PDA this resolver cannot derive. A stored or new
+      // key would be a different address, so the learner enters it.
+      return {
+        resolved: false,
+        unresolved: { name: acc.name, isSigner: false, isWritable: writable },
+      };
     }
   }
 

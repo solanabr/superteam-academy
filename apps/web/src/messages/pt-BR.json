@@ -971,7 +971,8 @@
       "accountNotResolved": "A conta \"{name}\" não foi resolvida. Informe uma chave pública.",
       "base58AddressPlaceholder": "Endereço Base58...",
       "publicKeyPlaceholder": "Chave pública...",
-      "myWallet": "Minha carteira"
+      "myWallet": "Minha carteira",
+      "noAccountData": "Nenhum dado de conta para mostrar."
     },
     "capstone": {
       "journeyTitle": "Sua Jornada",
