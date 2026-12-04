@@ -14,12 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::process::Command;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::info;
 use uuid::Uuid;
 
 const MAX_FILE_COUNT: usize = 64;
-const MAX_FILE_SIZE: usize = 100 * 1024; // 100KB
+pub(crate) const MAX_FILE_SIZE: usize = 100 * 1024; // 100KB
 const MAX_TOTAL_SIZE: usize = 500 * 1024; // 500KB
 const MAX_PATH_LENGTH: usize = 128;
 
@@ -299,6 +299,17 @@ pub struct BuildResult {
     /// Cloud Run multi-instance routing issues with separate /deploy requests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binary_b64: Option<String>,
+}
+
+/// Adds the program's IDL to a finished build. It sets `idl` only: `success`, `stderr`
+/// and `diagnostics` stay as the compiler left them. `slot` is the build's permit.
+async fn attach_idl(
+    mut result: BuildResult,
+    files: &Files,
+    slot: OwnedSemaphorePermit,
+) -> BuildResult {
+    result.idl = crate::idl::for_build(result.success, files, slot).await;
+    result
 }
 
 /// RAII guard that decrements active_builds counter on drop.
@@ -637,7 +648,7 @@ impl BuildService {
                 stderr: cached.stderr,
                 diagnostics: cached.diagnostics,
                 uuid: Some(cached.uuid),
-                idl: None,
+                idl: cached.idl,
                 binary_b64,
             });
         }
@@ -652,8 +663,8 @@ impl BuildService {
             None => (Uuid::new_v4().to_string(), true),
         };
 
-        // 4. Acquire semaphore
-        let _permit = self
+        // 4. Acquire semaphore. The permit is held through the IDL step.
+        let permit = self
             .semaphore
             .clone()
             .try_acquire_owned()
@@ -718,26 +729,35 @@ impl BuildService {
             let _ = tokio::task::spawn_blocking(move || fs::remove_dir_all(&dir)).await;
         }
 
-        // 10. Cache result
+        // 10. Read the IDL of a passed build, inside the same concurrency slot
+        let result = attach_idl(
+            BuildResult {
+                success,
+                stderr,
+                diagnostics,
+                uuid: respond_with_uuid.then(|| uuid.clone()),
+                idl: None,
+                binary_b64,
+            },
+            &files,
+            permit,
+        )
+        .await;
+
+        // 11. Cache result
         self.cache.insert(
             file_hash,
             CachedBuild {
-                uuid: uuid.clone(),
-                success,
-                stderr: stderr.clone(),
-                diagnostics: diagnostics.clone(),
+                uuid,
+                success: result.success,
+                stderr: result.stderr.clone(),
+                diagnostics: result.diagnostics.clone(),
+                idl: result.idl.clone(),
                 created_at: Instant::now(),
             },
         );
 
-        Ok(BuildResult {
-            success,
-            stderr,
-            diagnostics,
-            uuid: if respond_with_uuid { Some(uuid) } else { None },
-            idl: None, // IDL parsing deferred (no anchor-syn)
-            binary_b64,
-        })
+        Ok(result)
     }
 
     /// Read compiled .so binary for deployment.
@@ -1063,6 +1083,49 @@ struct A;"#
         };
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(json["diagnostics"], serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_idl_step_never_changes_the_build_outcome() {
+        let first_lesson = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/idl/first_program/lib.rs"
+        ));
+        let no_idl = format!("{first_lesson}macro_rules! m {{ () => {{}}; }}\n");
+        let compiled = |success: bool| BuildResult {
+            success,
+            stderr: "warning: unused variable: `x`".into(),
+            diagnostics: vec![Diagnostic {
+                file: "/src/lib.rs".into(),
+                line: 7,
+                col: 9,
+                end_line: 7,
+                end_col: 10,
+                level: crate::diagnostics::Level::Warning,
+                code: None,
+                message: "unused variable: `x`".into(),
+            }],
+            uuid: Some("8d2f1c1e-1d0a-4c55-9a43-0d1e1b6a0c11".into()),
+            idl: None,
+            binary_b64: success.then(|| "AAEC".into()),
+        };
+        // (source, build passed, IDL expected)
+        for (source, success, has_idl) in [
+            (first_lesson, true, true),
+            (no_idl.as_str(), true, false),
+            (first_lesson, false, false),
+        ] {
+            let before = compiled(success);
+            let slot = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
+            let files = make_files(&[("/src/lib.rs", source)]);
+            let after = attach_idl(before.clone(), &files, slot).await;
+            assert_eq!(after.success, before.success);
+            assert_eq!(after.stderr, before.stderr);
+            assert_eq!(after.diagnostics, before.diagnostics);
+            assert_eq!(after.uuid, before.uuid);
+            assert_eq!(after.binary_b64, before.binary_b64);
+            assert_eq!(after.idl.is_some(), has_idl, "success = {success}");
+        }
     }
 
     // --- #776 item 6: success is exit-status + artifact, never stderr inference ---

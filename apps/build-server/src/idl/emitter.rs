@@ -1,0 +1,1103 @@
+//! Writes the IDL of a one-file Anchor 1.1.2 program from its syntax tree.
+//!
+//! The parsing is anchor-syn 1.1.2's own: `parser::program`, `parser::accounts` and
+//! `parser::error` are the code the `#[program]`, `#[derive(Accounts)]` and
+//! `#[error_code]` macros run. The rules that turn the parsed program into an IDL are
+//! ported from anchor-syn's `idl` module, which `anchor idl build` compiles into a test
+//! binary and runs. Where that module runs program code to get a value (a seed, an
+//! address, an array length), this file reads a literal from the source instead, or
+//! returns an error. `super` lists what returns an error.
+
+use {
+    anchor_lang_idl_spec as spec,
+    anchor_syn::{AccountField, AccountsStruct, Field, SeedsExpr, SysvarTy, Ty},
+    anyhow::{anyhow, bail, Result},
+    quote::ToTokens,
+    sha2::{Digest, Sha256},
+    std::collections::{BTreeMap, BTreeSet},
+};
+
+/// `metadata.version`: the `version` of `programs/Cargo.toml`, which every build
+/// compiles. `anchor idl build` reads it from `CARGO_PKG_VERSION`.
+pub const PROGRAM_VERSION: &str = "0.1.0";
+
+/// The address `anchor idl build` gets from `<System as Id>::id()`.
+const SYSTEM_PROGRAM_ID: &str = "11111111111111111111111111111111";
+
+pub struct Emitted {
+    pub idl: spec::Idl,
+    /// One line per PDA left out of an account, with the reason.
+    pub omitted_pdas: Vec<String>,
+}
+
+pub fn emit(file: &syn::File) -> Result<Emitted> {
+    let mut src = Source::default();
+    collect(&file.items, true, &mut src)?;
+    Emitter::new(&src)?.run()
+}
+
+/// The items of the file that the IDL can use, with each module's items in one table.
+/// `collect` refuses two items with one name, so a bare name always means one item.
+#[derive(Default)]
+struct Source {
+    program_id: Option<String>,
+    program: Option<anchor_syn::Program>,
+    accounts_structs: BTreeMap<String, AccountsStruct>,
+    structs: BTreeMap<String, syn::ItemStruct>,
+    enums: BTreeMap<String, syn::ItemEnum>,
+    aliases: BTreeMap<String, syn::ItemType>,
+    consts: BTreeMap<String, syn::Expr>,
+    error_enum: Option<(syn::ItemEnum, Option<anchor_syn::ErrorArgs>)>,
+    /// Names of structs, enums, unions, type aliases, consts, statics and traits.
+    item_names: BTreeSet<String>,
+    /// Every name an item or a `use` makes in this file, other than `use anchor_lang::..`.
+    /// A well-known name (`System`, `Clock`, `ID`) in this set may not be Anchor's.
+    own_names: BTreeSet<String>,
+    module_names: BTreeSet<String>,
+    /// The first path segment of each `use ..::*`.
+    glob_roots: Vec<String>,
+}
+
+impl Source {
+    /// True when `name` can only mean the item Anchor's prelude or `declare_id!` gives:
+    /// no item or `use` of this file makes it, and every glob import is from
+    /// `anchor_lang` or from this file.
+    fn is_anchor_name(&self, name: &str) -> bool {
+        let local_globs = self.glob_roots.iter().all(|root| {
+            matches!(root.as_str(), "anchor_lang" | "crate" | "self" | "super")
+                || self.module_names.contains(root)
+        });
+        local_globs && !self.own_names.contains(name)
+    }
+}
+
+fn last_seg_is(path: &syn::Path, name: &str) -> bool {
+    path.segments.last().is_some_and(|s| s.ident == name)
+}
+
+fn find_attr<'a>(attrs: &'a [syn::Attribute], name: &str) -> Option<&'a syn::Attribute> {
+    attrs.iter().find(|a| last_seg_is(a.path(), name))
+}
+
+fn derives(attrs: &[syn::Attribute]) -> Vec<syn::Path> {
+    let mut paths = vec![];
+    for attr in attrs.iter().filter(|a| a.path().is_ident("derive")) {
+        let _ = attr.parse_nested_meta(|m| {
+            paths.push(m.path);
+            Ok(())
+        });
+    }
+    paths
+}
+
+fn has_derive(attrs: &[syn::Attribute], name: &str) -> bool {
+    derives(attrs).iter().any(|p| last_seg_is(p, name))
+}
+
+/// A program id as `declare_id!` and `pubkey!` accept it: base58 of 32 bytes, written
+/// the way the decoder writes it back.
+fn pubkey_text(text: &str) -> Result<String> {
+    let bytes = bs58::decode(text)
+        .into_vec()
+        .map_err(|_| anyhow!("`{text}` is not base58"))?;
+    if bytes.len() != 32 || bs58::encode(&bytes).into_string() != text {
+        bail!("`{text}` is not a 32-byte address");
+    }
+    Ok(text.to_owned())
+}
+
+fn add_name(src: &mut Source, ident: &syn::Ident) -> Result<()> {
+    let name = ident.to_string();
+    if name == "_" {
+        return Ok(());
+    }
+    if !src.item_names.insert(name.clone()) {
+        bail!("two items are named `{name}`");
+    }
+    src.own_names.insert(name);
+    Ok(())
+}
+
+fn collect(items: &[syn::Item], is_root: bool, src: &mut Source) -> Result<()> {
+    for item in items {
+        match item {
+            syn::Item::Macro(m) if m.mac.path.is_ident("declare_id") => {
+                if !is_root || src.program_id.is_some() {
+                    bail!("`declare_id!` must appear once, in the crate root");
+                }
+                let lit: syn::LitStr = m.mac.parse_body()?;
+                src.program_id = Some(pubkey_text(&lit.value())?);
+            }
+            // `macro_rules!`, `declare_program!` and any other item macro can make items
+            // this file cannot see.
+            syn::Item::Macro(m) => {
+                let name = m.mac.path.segments.last().map(|s| s.ident.to_string());
+                bail!(
+                    "item macro `{}!` is not supported",
+                    name.unwrap_or_default()
+                );
+            }
+            syn::Item::Mod(m) => {
+                let Some((_, content)) = &m.content else {
+                    bail!("module `{}` is in another file", m.ident);
+                };
+                if find_attr(&m.attrs, "program").is_some() {
+                    if src.program.is_some() {
+                        bail!("more than one `#[program]` module");
+                    }
+                    src.program = Some(anchor_syn::parser::program::parse(m.clone())?);
+                }
+                src.module_names.insert(m.ident.to_string());
+                collect(content, false, src)?;
+            }
+            syn::Item::Struct(s) => {
+                add_name(src, &s.ident)?;
+                if has_derive(&s.attrs, "Accounts") {
+                    if find_attr(&s.attrs, "event_cpi").is_some() {
+                        bail!("`#[event_cpi]` on `{}` is not supported", s.ident);
+                    }
+                    let parsed = anchor_syn::parser::accounts::parse(s)?;
+                    src.accounts_structs.insert(s.ident.to_string(), parsed);
+                } else {
+                    src.structs.insert(s.ident.to_string(), s.clone());
+                }
+            }
+            syn::Item::Enum(e) => {
+                add_name(src, &e.ident)?;
+                if let Some(attr) = find_attr(&e.attrs, "error_code") {
+                    if src.error_enum.is_some() {
+                        bail!("more than one `#[error_code]` enum");
+                    }
+                    let args = match &attr.meta {
+                        syn::Meta::List(_) => Some(attr.parse_args::<anchor_syn::ErrorArgs>()?),
+                        _ => None,
+                    };
+                    src.error_enum = Some((e.clone(), args));
+                } else {
+                    src.enums.insert(e.ident.to_string(), e.clone());
+                }
+            }
+            syn::Item::Type(t) => {
+                add_name(src, &t.ident)?;
+                src.aliases.insert(t.ident.to_string(), t.clone());
+            }
+            syn::Item::Const(c) => {
+                add_name(src, &c.ident)?;
+                src.consts.insert(c.ident.to_string(), (*c.expr).clone());
+            }
+            syn::Item::Union(u) => add_name(src, &u.ident)?,
+            syn::Item::Static(s) => add_name(src, &s.ident)?,
+            syn::Item::Trait(t) => add_name(src, &t.ident)?,
+            syn::Item::Fn(f) => {
+                src.own_names.insert(f.sig.ident.to_string());
+            }
+            syn::Item::Use(u) => collect_use(&u.tree, None, src),
+            syn::Item::Impl(_)
+            | syn::Item::ExternCrate(_)
+            | syn::Item::ForeignMod(_)
+            | syn::Item::TraitAlias(_) => {}
+            _ => bail!("an item kind is not supported"),
+        }
+    }
+    Ok(())
+}
+
+/// Records the names a `use` brings in. `root` is the first segment of the path.
+fn collect_use(tree: &syn::UseTree, root: Option<&str>, src: &mut Source) {
+    match tree {
+        syn::UseTree::Path(p) => {
+            let first = p.ident.to_string();
+            collect_use(&p.tree, Some(root.unwrap_or(&first)), src);
+        }
+        syn::UseTree::Name(n) if n.ident != "self" => {
+            if root != Some("anchor_lang") {
+                src.own_names.insert(n.ident.to_string());
+            }
+        }
+        syn::UseTree::Name(_) => {}
+        syn::UseTree::Rename(r) => {
+            src.own_names.insert(r.rename.to_string());
+        }
+        syn::UseTree::Glob(_) => src.glob_roots.push(root.unwrap_or_default().to_owned()),
+        syn::UseTree::Group(g) => {
+            for tree in &g.items {
+                collect_use(tree, root, src);
+            }
+        }
+    }
+}
+
+fn discriminator(namespace: &str, name: &str) -> Vec<u8> {
+    Sha256::digest(format!("{namespace}:{name}").as_bytes())[..8].to_vec()
+}
+
+/// A discriminator override as `anchor_syn::Overrides` hands it on: `&[1, 2]`, `&[7]`
+/// or `b"hi"`. A const or a function call needs the program to run.
+fn discriminator_bytes(expr: &syn::Expr) -> Result<Vec<u8>> {
+    match expr {
+        syn::Expr::Reference(r) => discriminator_bytes(&r.expr),
+        syn::Expr::Array(arr) => arr.elems.iter().map(byte_literal).collect(),
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::ByteStr(b),
+            ..
+        }) => Ok(b.value()),
+        _ => bail!("a discriminator that is not a literal is not supported"),
+    }
+}
+
+fn byte_literal(expr: &syn::Expr) -> Result<u8> {
+    match expr {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Int(i),
+            ..
+        }) => Ok(i.base10_parse::<u8>()?),
+        _ => bail!("not a byte literal"),
+    }
+}
+
+fn override_discriminator(overrides: &anchor_syn::Overrides) -> Result<Option<Vec<u8>>> {
+    overrides
+        .discriminator
+        .as_ref()
+        .map(|ts| discriminator_bytes(&syn::parse2(ts.clone())?))
+        .transpose()
+}
+
+/// The discriminator set by `#[account(..)]`, like `anchor_attribute_account::AccountArgs`.
+fn account_discriminator(attr: &syn::Attribute) -> Result<Option<Vec<u8>>> {
+    let list = match &attr.meta {
+        syn::Meta::Path(_) => return Ok(None),
+        syn::Meta::List(list) => list,
+        syn::Meta::NameValue(_) => bail!("`#[account = ..]` is not supported"),
+    };
+    let first = list.tokens.clone().into_iter().next();
+    match first {
+        None => Ok(None),
+        Some(proc_macro2::TokenTree::Literal(_)) => {
+            bail!("an account namespace is not supported")
+        }
+        Some(proc_macro2::TokenTree::Ident(i)) if i == "zero_copy" => {
+            bail!("zero-copy accounts are not supported")
+        }
+        Some(_) => override_discriminator(&syn::parse2(list.tokens.clone())?),
+    }
+}
+
+fn event_discriminator(attr: &syn::Attribute) -> Result<Option<Vec<u8>>> {
+    match &attr.meta {
+        syn::Meta::Path(_) => Ok(None),
+        syn::Meta::List(list) => override_discriminator(&syn::parse2(list.tokens.clone())?),
+        syn::Meta::NameValue(_) => bail!("`#[event = ..]` is not supported"),
+    }
+}
+
+fn docs(attrs: &[syn::Attribute]) -> Vec<String> {
+    anchor_syn::parser::docs::parse(attrs).unwrap_or_default()
+}
+
+/// The one segment of a plain type path (`Counter`, not `state::Counter`).
+fn single_segment(path: &syn::TypePath) -> Option<&syn::PathSegment> {
+    match path.qself {
+        None if path.path.segments.len() == 1 => path.path.segments.first(),
+        _ => None,
+    }
+}
+
+/// anchor-syn's `the_only_segment_is`.
+fn the_only_segment_is(ty: &syn::Type, name: &str) -> bool {
+    match ty {
+        syn::Type::Path(p) => p.path.segments.len() == 1 && p.path.segments[0].ident == name,
+        _ => false,
+    }
+}
+
+fn first_type_arg(seg: &syn::PathSegment) -> Result<&syn::Type> {
+    match &seg.arguments {
+        syn::PathArguments::AngleBracketed(ab) => ab
+            .args
+            .iter()
+            .find_map(|a| match a {
+                syn::GenericArgument::Type(t) => Some(t),
+                _ => None,
+            })
+            .ok_or_else(|| anyhow!("`{}` needs a type argument", seg.ident)),
+        _ => bail!("`{}` needs a type argument", seg.ident),
+    }
+}
+
+/// What reading one seed gives.
+enum Seed {
+    Read(spec::IdlSeed),
+    /// The seed needs the program to run, or `anchor idl build` would not read it either.
+    /// The account then has no `pda`.
+    Omit(String),
+}
+
+struct Emitter<'a> {
+    src: &'a Source,
+    program: &'a anchor_syn::Program,
+    program_id: String,
+    used_types: BTreeSet<String>,
+    used_accounts: BTreeSet<String>,
+    omitted_pdas: Vec<String>,
+}
+
+impl<'a> Emitter<'a> {
+    fn new(src: &'a Source) -> Result<Self> {
+        Ok(Self {
+            src,
+            program: src
+                .program
+                .as_ref()
+                .ok_or_else(|| anyhow!("no `#[program]` module"))?,
+            program_id: src
+                .program_id
+                .clone()
+                .ok_or_else(|| anyhow!("no `declare_id!`"))?,
+            used_types: BTreeSet::new(),
+            used_accounts: BTreeSet::new(),
+            omitted_pdas: vec![],
+        })
+    }
+
+    fn run(mut self) -> Result<Emitted> {
+        let src = self.src;
+        let program = self.program;
+
+        let mut instructions = vec![];
+        for ix in &program.ixs {
+            let name = ix.ident.to_string();
+            let disc = match &ix.overrides {
+                Some(ov) => override_discriminator(ov)?,
+                None => None,
+            }
+            .unwrap_or_else(|| discriminator("global", &name));
+            let accounts_struct = src
+                .accounts_structs
+                .get(&ix.anchor_ident.to_string())
+                .ok_or_else(|| anyhow!("accounts struct `{}` not found", ix.anchor_ident))?;
+            let args = ix
+                .args
+                .iter()
+                .map(|arg| {
+                    Ok(spec::IdlField {
+                        name: arg.name.to_string(),
+                        docs: docs(&arg.raw_arg.attrs),
+                        ty: self.idl_type(&arg.raw_arg.ty)?,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            // `anchor idl build` writes no `returns` for `()` and for types it cannot
+            // read. Here any other type must be readable.
+            let returns = match &ix.returns.ty {
+                syn::Type::Tuple(t) if t.elems.is_empty() => None,
+                ty => Some(self.idl_type(ty)?),
+            };
+            instructions.push(spec::IdlInstruction {
+                name,
+                docs: ix.docs.clone().unwrap_or_default(),
+                discriminator: disc,
+                accounts: self.accounts(accounts_struct, 0)?,
+                args,
+                returns,
+            });
+        }
+
+        // Accounts: the `#[account]` types the instructions use, like `anchor idl build`.
+        let mut accounts = vec![];
+        for name in self.used_accounts.clone() {
+            let attr = find_attr(&src.structs[&name].attrs, "account")
+                .ok_or_else(|| anyhow!("`{name}` has no `#[account]`"))?;
+            accounts.push(spec::IdlAccount {
+                discriminator: account_discriminator(attr)?
+                    .unwrap_or_else(|| discriminator("account", &name)),
+                name: name.clone(),
+            });
+            self.used_types.insert(name);
+        }
+
+        // Events: every `#[event]` struct, like `anchor idl build`.
+        let mut events = vec![];
+        for (name, item) in &src.structs {
+            if let Some(attr) = find_attr(&item.attrs, "event") {
+                events.push(spec::IdlEvent {
+                    name: name.clone(),
+                    discriminator: event_discriminator(attr)?
+                        .unwrap_or_else(|| discriminator("event", name)),
+                });
+                self.used_types.insert(name.clone());
+            }
+        }
+
+        let mut errors = vec![];
+        if let Some((item, args)) = &src.error_enum {
+            let offset = match args {
+                Some(a) => a.offset.base10_parse::<u32>()?,
+                None => 6000,
+            };
+            let parsed = anchor_syn::parser::error::parse(&mut item.clone(), None)?;
+            for code in parsed.codes {
+                errors.push(spec::IdlErrorCode {
+                    code: offset
+                        .checked_add(code.id)
+                        .ok_or_else(|| anyhow!("error code out of range"))?,
+                    name: code.ident.to_string(),
+                    msg: code.msg,
+                });
+            }
+        }
+
+        // Types: everything the instructions, accounts and events reach.
+        let mut types = BTreeMap::new();
+        loop {
+            let todo = self
+                .used_types
+                .iter()
+                .filter(|n| !types.contains_key(*n))
+                .cloned()
+                .collect::<Vec<_>>();
+            if todo.is_empty() {
+                break;
+            }
+            for name in todo {
+                let def = self.type_def(&name)?;
+                types.insert(name, def);
+            }
+        }
+
+        instructions.sort_by(|a, b| a.name.cmp(&b.name));
+        let idl = spec::Idl {
+            address: self.program_id.clone(),
+            metadata: spec::IdlMetadata {
+                name: program.name.to_string(),
+                version: PROGRAM_VERSION.into(),
+                spec: spec::IDL_SPEC.into(),
+                description: None,
+                repository: None,
+                dependencies: vec![],
+                contact: None,
+                deployments: None,
+            },
+            docs: program.docs.clone().unwrap_or_default(),
+            instructions,
+            accounts,
+            events,
+            errors,
+            types: types.into_values().collect(),
+            // Left out on purpose: the call panel does not read `#[constant]` items.
+            constants: vec![],
+        };
+        Ok(Emitted {
+            idl,
+            omitted_pdas: self.omitted_pdas,
+        })
+    }
+
+    /// Port of anchor-syn's `idl::defined::gen_idl_type`, without generics.
+    fn idl_type(&mut self, ty: &syn::Type) -> Result<spec::IdlType> {
+        use spec::IdlType as T;
+        // A chain of aliases is at most as long as the list of aliases.
+        let mut ty = ty;
+        for _ in 0..=self.src.aliases.len() {
+            match ty {
+                syn::Type::Path(path) => {
+                    let Some(seg) = single_segment(path) else {
+                        bail!("a type path with more than one segment is not supported");
+                    };
+                    let name = seg.ident.to_string();
+                    return Ok(match name.as_str() {
+                        "bool" => T::Bool,
+                        "u8" => T::U8,
+                        "i8" => T::I8,
+                        "u16" => T::U16,
+                        "i16" => T::I16,
+                        "u32" => T::U32,
+                        "i32" => T::I32,
+                        "f32" => T::F32,
+                        "u64" => T::U64,
+                        "i64" => T::I64,
+                        "f64" => T::F64,
+                        "u128" => T::U128,
+                        "i128" => T::I128,
+                        "String" | "str" => T::String,
+                        "Pubkey" => T::Pubkey,
+                        "Option" => T::Option(Box::new(self.idl_type(first_type_arg(seg)?)?)),
+                        "Vec" => {
+                            let arg = first_type_arg(seg)?;
+                            // anchor-syn checks the written type, not what an alias means.
+                            if the_only_segment_is(arg, "u8") {
+                                T::Bytes
+                            } else {
+                                T::Vec(Box::new(self.idl_type(arg)?))
+                            }
+                        }
+                        "Box" => self.idl_type(first_type_arg(seg)?)?,
+                        _ if self.src.aliases.contains_key(&name) => {
+                            let alias = &self.src.aliases[&name];
+                            if !alias.generics.params.is_empty() || !seg.arguments.is_none() {
+                                bail!("generic type alias `{name}` is not supported");
+                            }
+                            ty = &alias.ty;
+                            continue;
+                        }
+                        _ if self.src.structs.contains_key(&name)
+                            || self.src.enums.contains_key(&name) =>
+                        {
+                            if !seg.arguments.is_none() {
+                                bail!("generic arguments on `{name}` are not supported");
+                            }
+                            self.used_types.insert(name.clone());
+                            T::Defined {
+                                name,
+                                generics: vec![],
+                            }
+                        }
+                        _ => bail!("type `{name}` is not defined in this file"),
+                    });
+                }
+                syn::Type::Array(arr) => {
+                    let len = match &arr.len {
+                        syn::Expr::Lit(syn::ExprLit {
+                            lit: syn::Lit::Int(i),
+                            ..
+                        }) => i.base10_parse::<usize>()?,
+                        _ => bail!("an array length that is not a literal is not supported"),
+                    };
+                    return Ok(T::Array(
+                        Box::new(self.idl_type(&arr.elem)?),
+                        spec::IdlArrayLen::Value(len),
+                    ));
+                }
+                _ => bail!("a type kind is not supported"),
+            }
+        }
+        bail!("type aliases form a loop")
+    }
+
+    fn fields(&mut self, fields: &syn::Fields) -> Result<Option<spec::IdlDefinedFields>> {
+        Ok(match fields {
+            syn::Fields::Unit => None,
+            syn::Fields::Named(named) => Some(spec::IdlDefinedFields::Named(
+                named
+                    .named
+                    .iter()
+                    .map(|f| {
+                        Ok(spec::IdlField {
+                            name: f
+                                .ident
+                                .as_ref()
+                                .ok_or_else(|| anyhow!("a named field has no name"))?
+                                .to_string(),
+                            docs: docs(&f.attrs),
+                            ty: self.idl_type(&f.ty)?,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            )),
+            syn::Fields::Unnamed(unnamed) => Some(spec::IdlDefinedFields::Tuple(
+                unnamed
+                    .unnamed
+                    .iter()
+                    .map(|f| self.idl_type(&f.ty))
+                    .collect::<Result<_>>()?,
+            )),
+        })
+    }
+
+    /// Port of anchor-syn's `gen_idl_type_def`, for the types `anchor idl build` can
+    /// describe without running code: Borsh, no `repr`, no generics.
+    fn type_def(&mut self, name: &str) -> Result<spec::IdlTypeDef> {
+        let src = self.src;
+        let (attrs, generics, ty) = if let Some(s) = src.structs.get(name) {
+            let fields = self.fields(&s.fields)?;
+            (&s.attrs, &s.generics, spec::IdlTypeDefTy::Struct { fields })
+        } else if let Some(e) = src.enums.get(name) {
+            let variants = e
+                .variants
+                .iter()
+                .map(|v| {
+                    Ok(spec::IdlEnumVariant {
+                        name: v.ident.to_string(),
+                        fields: self.fields(&v.fields)?,
+                    })
+                })
+                .collect::<Result<_>>()?;
+            (&e.attrs, &e.generics, spec::IdlTypeDefTy::Enum { variants })
+        } else {
+            bail!("type `{name}` not found");
+        };
+        if !generics.params.is_empty() {
+            bail!("generic type `{name}` is not supported");
+        }
+        if attrs.iter().any(|a| {
+            a.path()
+                .segments
+                .first()
+                .is_some_and(|s| s.ident == "repr" || s.ident == "zero_copy")
+        }) {
+            bail!("`repr` and zero-copy on `{name}` are not supported");
+        }
+        let derived = derives(attrs);
+        if derived
+            .iter()
+            .any(|p| p.to_token_stream().to_string().contains("bytemuck"))
+        {
+            bail!("bytemuck serialization on `{name}` is not supported");
+        }
+        // `AnchorSerialize` is what gives a type its IDL entry; `#[account]` and
+        // `#[event]` add it.
+        let described = derived.iter().any(|p| last_seg_is(p, "AnchorSerialize"))
+            || find_attr(attrs, "account").is_some()
+            || find_attr(attrs, "event").is_some();
+        if !described {
+            bail!("type `{name}` does not derive `AnchorSerialize`");
+        }
+        Ok(spec::IdlTypeDef {
+            name: name.into(),
+            docs: docs(attrs),
+            serialization: spec::IdlSerialization::Borsh,
+            repr: None,
+            generics: vec![],
+            ty,
+        })
+    }
+
+    /// Port of anchor-syn's `gen_idl_build_impl_accounts_struct`. `depth` counts the
+    /// composite structs around this one.
+    fn accounts(
+        &mut self,
+        s: &AccountsStruct,
+        depth: usize,
+    ) -> Result<Vec<spec::IdlInstructionAccountItem>> {
+        if depth > self.src.accounts_structs.len() {
+            bail!("composite accounts form a loop");
+        }
+        if s.generics.type_params().next().is_some() || s.generics.const_params().next().is_some() {
+            bail!("generic accounts struct `{}` is not supported", s.ident);
+        }
+        let mut items = vec![];
+        for field in &s.fields {
+            items.push(match field {
+                AccountField::Field(f) => {
+                    spec::IdlInstructionAccountItem::Single(self.account(f, s)?)
+                }
+                AccountField::CompositeField(c) => {
+                    let syn::Type::Path(path) = &c.raw_field.ty else {
+                        bail!("composite field `{}` is not a path", c.ident);
+                    };
+                    let Some(seg) = single_segment(path) else {
+                        bail!("composite field `{}`: a path with more than one segment is not supported", c.ident);
+                    };
+                    let inner = self
+                        .src
+                        .accounts_structs
+                        .get(&seg.ident.to_string())
+                        .ok_or_else(|| anyhow!("composite accounts `{}` not found", seg.ident))?;
+                    spec::IdlInstructionAccountItem::Composite(spec::IdlInstructionAccounts {
+                        name: c.ident.to_string(),
+                        accounts: self.accounts(inner, depth + 1)?,
+                    })
+                }
+            });
+        }
+        Ok(items)
+    }
+
+    fn account(&mut self, f: &Field, s: &AccountsStruct) -> Result<spec::IdlInstructionAccount> {
+        match &f.ty {
+            Ty::Account(t) => {
+                let is_loader_state = t
+                    .account_type_path
+                    .to_token_stream()
+                    .to_string()
+                    .contains("UpgradeableLoaderState");
+                // anchor-syn skips this type, so it adds no account and no type.
+                if !is_loader_state {
+                    let name = single_segment(&t.account_type_path)
+                        .filter(|seg| seg.arguments.is_none())
+                        .map(|seg| seg.ident.to_string())
+                        .ok_or_else(|| anyhow!("account `{}`: type path not supported", f.ident))?;
+                    // `anchor idl build` lists the type when `owner() == crate::ID`:
+                    // here, when it is an `#[account]` struct of this file.
+                    match self.src.structs.get(&name) {
+                        Some(item) if find_attr(&item.attrs, "account").is_some() => {
+                            self.used_accounts.insert(name);
+                        }
+                        _ => bail!(
+                            "account `{}`: `{name}` is not an `#[account]` of this file",
+                            f.ident
+                        ),
+                    }
+                }
+            }
+            Ty::LazyAccount(_)
+            | Ty::AccountLoader(_)
+            | Ty::InterfaceAccount(_)
+            | Ty::Migration(_) => {
+                bail!("account `{}`: this account type is not supported", f.ident)
+            }
+            _ => {}
+        }
+        Ok(spec::IdlInstructionAccount {
+            name: f.ident.to_string(),
+            docs: f.docs.clone().unwrap_or_default(),
+            writable: f.constraints.is_mutable(),
+            signer: matches!(f.ty, Ty::Signer) || f.constraints.is_signer(),
+            optional: f.is_optional,
+            address: self.address(f)?,
+            pda: self.pda(f, s)?,
+            relations: relations(f, s),
+        })
+    }
+
+    /// Port of anchor-syn's `idl::accounts::get_address`. Where it calls `id()` or reads
+    /// a const, this reads a known id or a `pubkey!` literal, or returns an error.
+    fn address(&self, f: &Field) -> Result<Option<String>> {
+        let known = |name: &str, id: &str| -> Result<Option<String>> {
+            if !self.src.is_anchor_name(name) {
+                bail!("account `{}`: `{name}` may not be Anchor's", f.ident);
+            }
+            Ok(Some(id.to_owned()))
+        };
+        match &f.ty {
+            Ty::Program(p) => {
+                let written = p.account_type_path.to_token_stream().to_string();
+                if written.is_empty() || written == "__SolanaProgramUnitType" {
+                    return Ok(None);
+                }
+                match single_segment(&p.account_type_path) {
+                    Some(seg) if seg.ident == "System" && seg.arguments.is_none() => {
+                        known("System", SYSTEM_PROGRAM_ID)
+                    }
+                    _ => bail!(
+                        "account `{}`: the id of program `{written}` needs evaluation",
+                        f.ident
+                    ),
+                }
+            }
+            Ty::Sysvar(s) => {
+                let (name, id) = match s {
+                    SysvarTy::Clock => ("Clock", "SysvarC1ock11111111111111111111111111111111"),
+                    SysvarTy::Rent => ("Rent", "SysvarRent111111111111111111111111111111111"),
+                    SysvarTy::EpochSchedule => (
+                        "EpochSchedule",
+                        "SysvarEpochSchedu1e111111111111111111111111",
+                    ),
+                    SysvarTy::Fees => ("Fees", "SysvarFees111111111111111111111111111111111"),
+                    SysvarTy::RecentBlockhashes => (
+                        "RecentBlockhashes",
+                        "SysvarRecentB1ockHashes11111111111111111111",
+                    ),
+                    SysvarTy::SlotHashes => {
+                        ("SlotHashes", "SysvarS1otHashes111111111111111111111111111")
+                    }
+                    SysvarTy::SlotHistory => {
+                        ("SlotHistory", "SysvarS1otHistory11111111111111111111111111")
+                    }
+                    SysvarTy::StakeHistory => (
+                        "StakeHistory",
+                        "SysvarStakeHistory1111111111111111111111111",
+                    ),
+                    SysvarTy::Instructions => (
+                        "Instructions",
+                        "Sysvar1nstructions1111111111111111111111111",
+                    ),
+                    SysvarTy::Rewards => ("Rewards", "SysvarRewards111111111111111111111111111111"),
+                };
+                known(name, id)
+            }
+            _ => {
+                let Some(constraint) = &f.constraints.address else {
+                    return Ok(None);
+                };
+                let unread = || anyhow!("account `{}`: `address` needs evaluation", f.ident);
+                match &constraint.address {
+                    // anchor-syn reads a path whose last segment looks like a constant.
+                    syn::Expr::Path(p) => {
+                        let looks_const = p.path.segments.last().is_some_and(|seg| {
+                            seg.ident
+                                .to_string()
+                                .chars()
+                                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                        });
+                        if !looks_const {
+                            return Ok(None);
+                        }
+                        if p.qself.is_some() {
+                            return Err(unread());
+                        }
+                        let segs = p
+                            .path
+                            .segments
+                            .iter()
+                            .map(|s| s.ident.to_string())
+                            .collect::<Vec<_>>();
+                        match segs.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+                            ["ID"] | ["crate", "ID"] if p.path.leading_colon.is_none() => {
+                                known("ID", &self.program_id)
+                            }
+                            [name] if p.path.leading_colon.is_none() => self
+                                .src
+                                .consts
+                                .get(name)
+                                .and_then(pubkey_macro)
+                                .map(Some)
+                                .ok_or_else(unread),
+                            _ => Err(unread()),
+                        }
+                    }
+                    // anchor-syn reads a call with no arguments, e.g. `crate::id()`.
+                    syn::Expr::Call(c) if c.args.is_empty() => match &*c.func {
+                        syn::Expr::Path(p)
+                            if p.qself.is_none()
+                                && p.path.leading_colon.is_none()
+                                && (p.path.is_ident("id")
+                                    || (p.path.segments.len() == 2
+                                        && p.path.segments[0].ident == "crate"
+                                        && p.path.segments[1].ident == "id")) =>
+                        {
+                            known("id", &self.program_id)
+                        }
+                        _ => Err(unread()),
+                    },
+                    _ => Ok(None),
+                }
+            }
+        }
+    }
+
+    /// Port of anchor-syn's `idl::accounts::get_pda`. A seed that needs evaluation
+    /// leaves the PDA out of the account.
+    fn pda(&mut self, f: &Field, s: &AccountsStruct) -> Result<Option<spec::IdlPda>> {
+        let Some(group) = &f.constraints.seeds else {
+            // anchor-syn derives a PDA from associated-token constraints.
+            let ata = f.constraints.associated_token.is_some()
+                || f.constraints.init.as_ref().is_some_and(|init| {
+                    matches!(init.kind, anchor_syn::InitKind::AssociatedToken { .. })
+                });
+            if ata {
+                bail!(
+                    "account `{}`: associated-token constraints are not supported",
+                    f.ident
+                );
+            }
+            return Ok(None);
+        };
+        let mut seeds = vec![];
+        let mut omitted = None;
+        match &group.seeds {
+            SeedsExpr::List(list) => {
+                for expr in list {
+                    match self.seed(expr, s) {
+                        Seed::Read(seed) => seeds.push(seed),
+                        Seed::Omit(why) => {
+                            omitted = Some(why);
+                            break;
+                        }
+                    }
+                }
+            }
+            SeedsExpr::Expr(_) => omitted = Some("seeds that are not a list".into()),
+        }
+        let program = match (&omitted, &group.program_seed) {
+            (None, Some(expr)) => match self.seed(expr, s) {
+                Seed::Read(seed) => Some(seed),
+                Seed::Omit(why) => {
+                    omitted = Some(why);
+                    None
+                }
+            },
+            _ => None,
+        };
+        if let Some(why) = omitted {
+            self.omitted_pdas
+                .push(format!("account `{}`: PDA left out: {why}", f.ident));
+            return Ok(None);
+        }
+        Ok(Some(spec::IdlPda { seeds, program }))
+    }
+
+    /// Port of anchor-syn's `idl::accounts::parse_seed`, on the syntax tree.
+    fn seed(&self, expr: &syn::Expr, s: &AccountsStruct) -> Seed {
+        let args = s.instruction_args().unwrap_or_default();
+        let fields = s.field_names();
+        let needs_evaluation = || Seed::Omit("a seed needs evaluation".into());
+        match expr {
+            syn::Expr::Reference(r) => self.seed(&r.expr, s),
+            syn::Expr::Lit(l) => match &l.lit {
+                syn::Lit::ByteStr(b) => const_seed(b.value()),
+                syn::Lit::Str(st) => const_seed(st.value().into_bytes()),
+                _ => needs_evaluation(),
+            },
+            syn::Expr::Path(p) => match p.path.get_ident().map(|i| i.to_string()) {
+                Some(name) if args.contains_key(&name) => {
+                    Seed::Read(spec::IdlSeed::Arg(spec::IdlSeedArg { path: name }))
+                }
+                Some(name) if fields.contains(&name) => {
+                    Seed::Read(spec::IdlSeed::Account(spec::IdlSeedAccount {
+                        path: name,
+                        account: None,
+                    }))
+                }
+                Some(name) => match self.const_bytes(&name) {
+                    Some(bytes) => const_seed(bytes),
+                    None => needs_evaluation(),
+                },
+                None => needs_evaluation(),
+            },
+            syn::Expr::MethodCall(_) => self.method_seed(expr, s, &args),
+            _ => needs_evaluation(),
+        }
+    }
+
+    /// A seed such as `user.key().as_ref()`, `id.to_le_bytes()` or `vault.owner.as_ref()`.
+    ///
+    /// anchor-syn reads it from the printed tokens: the name is the text before the
+    /// first `.`, and the path adds the fields up to the first `()`. A single field
+    /// named `key` is dropped from the path.
+    fn method_seed(
+        &self,
+        expr: &syn::Expr,
+        s: &AccountsStruct,
+        args: &std::collections::HashMap<String, String>,
+    ) -> Seed {
+        let needs_evaluation = || Seed::Omit("a seed needs evaluation".into());
+        let mut chain = vec![];
+        let mut cur = expr;
+        let base = loop {
+            match cur {
+                syn::Expr::MethodCall(m) => {
+                    if !m.args.is_empty() || m.turbofish.is_some() {
+                        return needs_evaluation();
+                    }
+                    chain.push((m.method.to_string(), true));
+                    cur = &m.receiver;
+                }
+                syn::Expr::Field(f) => {
+                    chain.push((f.member.to_token_stream().to_string(), false));
+                    cur = &f.base;
+                }
+                other => break other,
+            }
+        };
+        chain.reverse();
+        let mut subfields = chain
+            .iter()
+            .take_while(|(_, is_call)| !is_call)
+            .map(|(name, _)| name.clone())
+            .collect::<Vec<_>>();
+        if subfields.len() == 1 && subfields[0] == "key" {
+            subfields.clear();
+        }
+        let only_byte_views = chain
+            .iter()
+            .all(|(name, is_call)| *is_call && matches!(name.as_str(), "as_ref" | "as_bytes"));
+
+        match base {
+            syn::Expr::Path(p) => {
+                let Some(name) = p.path.get_ident().map(|i| i.to_string()) else {
+                    return needs_evaluation();
+                };
+                let path = if subfields.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name}.{}", subfields.join("."))
+                };
+                if args.contains_key(&name) {
+                    return Seed::Read(spec::IdlSeed::Arg(spec::IdlSeedArg { path }));
+                }
+                if let Some(field) = s.fields.iter().find(|f| field_ident(f) == name) {
+                    let account = field.ty_name().filter(|_| !subfields.is_empty());
+                    return Seed::Read(spec::IdlSeed::Account(spec::IdlSeedAccount {
+                        path,
+                        account,
+                    }));
+                }
+                // anchor-syn runs the expression. Read it only when it gives the bytes
+                // of a const of this file.
+                match self.const_bytes(&name) {
+                    Some(bytes) if only_byte_views => const_seed(bytes),
+                    _ => needs_evaluation(),
+                }
+            }
+            // anchor-syn takes the literal's text between the quotes. That text equals
+            // the value when it has no escape and no `.`.
+            syn::Expr::Lit(l) => {
+                let text = l.lit.to_token_stream().to_string();
+                let plain = !text.contains(['\\', '.'])
+                    && (text.starts_with('"') || text.starts_with("b\""))
+                    && text.ends_with('"');
+                match &l.lit {
+                    syn::Lit::ByteStr(b) if plain => const_seed(b.value()),
+                    syn::Lit::Str(st) if plain => const_seed(st.value().into_bytes()),
+                    _ => needs_evaluation(),
+                }
+            }
+            _ => needs_evaluation(),
+        }
+    }
+
+    /// The bytes of a `const` of this file whose value is a literal: `b"note"`,
+    /// `"note"` or `[1, 2]`.
+    fn const_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        fn literal(expr: &syn::Expr) -> Option<Vec<u8>> {
+            match expr {
+                syn::Expr::Reference(r) => literal(&r.expr),
+                syn::Expr::Lit(syn::ExprLit { lit, .. }) => match lit {
+                    syn::Lit::ByteStr(b) => Some(b.value()),
+                    syn::Lit::Str(s) => Some(s.value().into_bytes()),
+                    _ => None,
+                },
+                syn::Expr::Array(arr) => arr.elems.iter().map(|e| byte_literal(e).ok()).collect(),
+                _ => None,
+            }
+        }
+        literal(self.src.consts.get(name)?)
+    }
+}
+
+fn const_seed(value: Vec<u8>) -> Seed {
+    Seed::Read(spec::IdlSeed::Const(spec::IdlSeedConst { value }))
+}
+
+/// The address in `const X: Pubkey = pubkey!("...")`.
+fn pubkey_macro(expr: &syn::Expr) -> Option<String> {
+    match expr {
+        syn::Expr::Macro(m) if last_seg_is(&m.mac.path, "pubkey") => m
+            .mac
+            .parse_body::<syn::LitStr>()
+            .ok()
+            .and_then(|l| pubkey_text(&l.value()).ok()),
+        _ => None,
+    }
+}
+
+fn field_ident(f: &AccountField) -> String {
+    match f {
+        AccountField::Field(f) => f.ident.to_string(),
+        AccountField::CompositeField(c) => c.ident.to_string(),
+    }
+}
+
+/// Port of anchor-syn's `idl::accounts::get_relations`: one entry per `has_one` on
+/// another account that names this one.
+fn relations(acc: &Field, s: &AccountsStruct) -> Vec<String> {
+    let mut out = vec![];
+    for field in &s.fields {
+        let AccountField::Field(f) = field else {
+            continue;
+        };
+        for c in &f.constraints.has_one {
+            if let syn::Expr::Path(p) = &c.join_target {
+                if p.path
+                    .segments
+                    .first()
+                    .is_some_and(|seg| seg.ident == acc.ident)
+                {
+                    out.push(f.ident.to_string());
+                }
+            }
+        }
+    }
+    out
+}

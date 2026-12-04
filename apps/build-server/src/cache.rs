@@ -15,6 +15,7 @@ pub struct CachedBuild {
     pub success: bool,
     pub stderr: String,
     pub diagnostics: Vec<Diagnostic>,
+    pub idl: Option<serde_json::Value>,
     #[serde(skip)]
     pub created_at: Instant,
 }
@@ -133,6 +134,7 @@ mod tests {
             success: false,
             stderr: "error".into(),
             diagnostics: Vec::new(),
+            idl: None,
             created_at: Instant::now(),
         };
         cache.insert(hash, build);
@@ -161,6 +163,7 @@ mod tests {
                 success: false,
                 stderr: "error".into(),
                 diagnostics: diagnostics.clone(),
+                idl: None,
                 created_at: Instant::now(),
             },
         );
@@ -179,6 +182,7 @@ mod tests {
                 success: false,
                 stderr: "".into(),
                 diagnostics: Vec::new(),
+                idl: None,
                 created_at: Instant::now() - Duration::from_secs(1),
             },
         );
