@@ -82,6 +82,8 @@ export interface BlockContext {
   userId?: string | null;
   /** Sign-in is still resolving, so a code editor can't know whose drafts to open. */
   authPending?: boolean;
+  /** A course preview: a code block never runs, builds or submits its code. */
+  readOnly?: boolean;
   /**
    * Server-side YouTube embeddability verdicts, keyed by video block key
    * (`lib/video/embeddability`). A key whose verdict is `embeddable: false`

@@ -290,6 +290,7 @@
     "markComplete": "Mark as Complete",
     "lessonComplete": "Lesson Complete!",
     "challengeLocked": "Challenge complete. The code is locked.",
+    "previewReadOnly": "Course preview is read-only. Code does not run here.",
     "codePartLabel": "Part {number} of {total}",
     "codePartSaved": "Saved. Submit part {parts} to complete this lesson.",
     "codePartGoTo": "Go to part {number}",

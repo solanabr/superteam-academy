@@ -426,8 +426,12 @@ export function LessonPageClient({
   const codeBlockCount = codeBlockKeys.length;
   const hasQuizBlock = lesson.blocks.some((b) => b._type === "quiz");
 
-  // Fire-and-forget; nothing on the page reads the answer.
-  useBuildWarmup({ signedIn: Boolean(userId), blocks: lesson.blocks });
+  // Fire-and-forget; nothing on the page reads the answer. A course preview
+  // builds nothing, so it warms nothing.
+  useBuildWarmup({
+    signedIn: Boolean(userId) && !readOnly,
+    blocks: lesson.blocks,
+  });
 
   // Challenge pages are viewport-locked: the IDE column is sized to the screen,
   // so the document must not scroll at all. Without this, any few-pixel
@@ -728,6 +732,7 @@ export function LessonPageClient({
       videoEmbeds,
       userId,
       authPending: authLoading,
+      readOnly,
     }),
     [
       lesson,
@@ -752,6 +757,7 @@ export function LessonPageClient({
       videoEmbeds,
       userId,
       authLoading,
+      readOnly,
     ]
   );
 

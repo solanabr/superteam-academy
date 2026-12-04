@@ -58,6 +58,11 @@ export interface CodeEditorProps {
   onChange?: (code: string) => void;
   readOnly?: boolean;
   /**
+   * False in a course preview: the editor opens no draft and saves none.
+   * Defaults to true.
+   */
+  keepDraft?: boolean;
+  /**
    * Separates this editor's autosave from the lesson's other editors. Set only
    * when a lesson has several code blocks.
    */
@@ -141,6 +146,8 @@ export interface ChallengeRunnerProps {
   isComplete: boolean;
   /** A submission is in flight — hides Submit without claiming completion. */
   isJudging?: boolean;
+  /** A course preview: the code in the editor is never run, built or submitted. */
+  readOnly?: boolean;
   xpReward: number;
   /** Ref to the Run/Build button, so the AI Partner's attempt-gate nudge
    * (#865) can shift focus to it. */
@@ -191,6 +198,8 @@ export interface ChallengeInterfaceProps {
    * error" on a failed build, which shows its answer and no question box.
    */
   aiSuppressed?: boolean;
+  /** A course preview: the code in the editor is never run, built or submitted. */
+  readOnly?: boolean;
   /**
    * THE graded capstone (#867). Derived from `lib/credentials/capstone-identity`
    * — the same constant that gates the credential — never a lesson id compared
