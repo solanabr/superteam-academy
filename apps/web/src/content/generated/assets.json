@@ -772,6 +772,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/intro-web3-blockchain/lessons/seguranca-e-participacao-responsavel/assets/card-aula-17.webp",
+    "sha256": "1497aa09d0e3d0134747b0aa363003e471d68d478537baa6d2845d8cb1283510",
+    "size": 60692
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/digital-assets/lessons/m02-l2-authority-extensions/assets/v04-diagram.webp",
     "sha256": "14df16f93c94c1cc60afd73a4960303a948328ca3cf2e2e110ac025460bade8f",
     "size": 49486
@@ -1237,6 +1244,13 @@
     "path": "courses/rust-ts-fundamentals/lessons/m01-l1/assets/v07-flowchart.webp",
     "sha256": "1ff5ad24a7eeb1ed6dc775bb71307f44eb9b376bfe37804bae7f0ed2fe5759b1",
     "size": 52792
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/intro-web3-blockchain/lessons/tokenizacao-de-ativos-do-mundo-real/assets/card-aula-16.webp",
+    "sha256": "200855c763105539f9098bf27a5c960f64522775fa7dbe2b2c56042f490ccd82",
+    "size": 52316
   },
   {
     "contentType": "image/webp",
@@ -4342,6 +4356,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/intro-web3-blockchain/lessons/pagamentos-stablecoins-e-staking/assets/card-aula-13.webp",
+    "sha256": "7bfeb33900711364044e95b2c6a5d79a43b48b9f2ae03cb5b31dcfb57928e004",
+    "size": 55960
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/mastering-anchor-v2/lessons/m03-l3/assets/v01-diagram.webp",
     "sha256": "7c288e1e4aadd11d2326b8616edc9276e3c7d202764d12f39bab41c1e39080a3",
     "size": 52136
@@ -6666,6 +6687,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/intro-web3-blockchain/lessons/defi-servicos-financeiros-digitais/assets/card-aula-14.webp",
+    "sha256": "c3b6a40c2a3f00b918be70ac97eacb706eb095cd9886cc9690a902051a651700",
+    "size": 51130
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/visao-geral-solana/lessons/desafios-e-obstaculos-iniciais/assets/v03-incident-workflow.webp",
     "sha256": "c3e29f07823bb2cbc602e06b90ff0472821d8d1bf4235e5f1aa5c651b3239c31",
     "size": 127710
@@ -7170,6 +7198,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/intro-web3-blockchain/lessons/nfts-comunidades-jogos-e-credenciais/assets/card-aula-15.webp",
+    "sha256": "d0246369d814337a8114f6569b6de39096714b09212fbf766ac668c02c8ef11c",
+    "size": 58192
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/rust-ts-fundamentals/lessons/m07-l1/assets/v03-diagram.webp",
     "sha256": "d035996155ab62b4f92c93eba59dd46ed9f61222ebdcb0ef511bf17d8a976506",
     "size": 60150
@@ -7635,6 +7670,13 @@
     "path": "courses/visao-geral-solana/l10n/en/lessons/relatorio-final-redacao-e-polimento-do-relatorio-abrangente-sobre-solana/assets/v02-fluxo-de-redacao-e-revisao.webp",
     "sha256": "df7bb8800e1261c2a8506228d2a05615f87468fa9d59f6f7b698b09af709861f",
     "size": 525026
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/intro-web3-blockchain/lessons/primeira-experiencia-pratica-segura/assets/card-aula-18.webp",
+    "sha256": "dfe43c4ff31ea47d1c595a21af08876d08700a2db1f47fed5033c5f68e65d202",
+    "size": 58458
   },
   {
     "contentType": "image/webp",

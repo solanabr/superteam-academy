@@ -476,9 +476,9 @@
     "_type": "course",
     "creator": "Hc7Ww5QCkWZJXd3zGbnrodEEEoyfDrPQeJL8aMnrhuAz",
     "creatorRewardXp": 30,
-    "description": "E se você acordasse e a sua vida digital tivesse sumido, porque ela pertence às big techs? Com o professor Marcos Crivelaro, você percorre a cidade digital, das vitrines da Web1 à cidade inteligente da Web3, entende como a blockchain e a Solana funcionam e paga um café em dólar digital. No fim, a pergunta é uma só: quem controla as suas informações e os seus ativos?",
+    "description": "E se você acordasse e a sua vida digital tivesse sumido, porque ela pertence às big techs? Com o professor Marcos Crivelaro, você percorre a cidade digital, das vitrines da Web1 à cidade inteligente da Web3, entende como a blockchain e a Solana funcionam e paga um café em dólar digital. Depois, conhece DeFi, NFTs e tokenização, aprende a reconhecer golpes e faz um pagamento de teste na Devnet. No fim, a pergunta é uma só: quem controla as suas informações e os seus ativos?",
     "difficulty": "beginner",
-    "duration": 4,
+    "duration": 5.5,
     "minCompletionsForReward": 0,
     "modules": [
       {
@@ -592,6 +592,58 @@
           }
         ],
         "title": "Conversa com a Superteam Brasil"
+      },
+      {
+        "_key": "a-blockchain-no-dia-a-dia",
+        "_type": "courseModule",
+        "key": "a-blockchain-no-dia-a-dia",
+        "lessons": [
+          {
+            "_key": "lesson-iwb-pagamentos-staking",
+            "_ref": "lesson-iwb-pagamentos-staking",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-iwb-defi",
+            "_ref": "lesson-iwb-defi",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-iwb-nfts-credenciais",
+            "_ref": "lesson-iwb-nfts-credenciais",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-iwb-tokenizacao",
+            "_ref": "lesson-iwb-tokenizacao",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "A blockchain no dia a dia"
+      },
+      {
+        "_key": "participando-com-seguranca",
+        "_type": "courseModule",
+        "key": "participando-com-seguranca",
+        "lessons": [
+          {
+            "_key": "lesson-iwb-seguranca",
+            "_ref": "lesson-iwb-seguranca",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-iwb-primeira-pratica",
+            "_ref": "lesson-iwb-primeira-pratica",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Participando com segurança"
       }
     ],
     "slug": {
@@ -600,12 +652,15 @@
     },
     "sourceLocale": "pt-BR",
     "tags": [
+      "brazil-compliance",
       "confirmation",
       "keypairs-wallets",
       "signers",
       "solana-fundamentals",
       "solana-pay",
       "spl-tokens",
+      "state-compression",
+      "token-metadata",
       "transaction-fees",
       "transactions"
     ],
@@ -614,7 +669,7 @@
     "trackId": 1,
     "trackLevel": 1,
     "xpPerLesson": 20,
-    "xpReward": 240
+    "xpReward": 360
   },
   {
     "_id": "course-mastering-anchor-v2",

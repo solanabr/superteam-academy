@@ -173,7 +173,7 @@
     {
       "_id": "course-intro-web3-blockchain",
       "_type": "course",
-      "description": "E se você acordasse e a sua vida digital tivesse sumido, porque ela pertence às big techs? Com o professor Marcos Crivelaro, você percorre a cidade digital, das vitrines da Web1 à cidade inteligente da Web3, entende como a blockchain e a Solana funcionam e paga um café em dólar digital. No fim, a pergunta é uma só: quem controla as suas informações e os seus ativos?",
+      "description": "E se você acordasse e a sua vida digital tivesse sumido, porque ela pertence às big techs? Com o professor Marcos Crivelaro, você percorre a cidade digital, das vitrines da Web1 à cidade inteligente da Web3, entende como a blockchain e a Solana funcionam e paga um café em dólar digital. Depois, conhece DeFi, NFTs e tokenização, aprende a reconhecer golpes e faz um pagamento de teste na Devnet. No fim, a pergunta é uma só: quem controla as suas informações e os seus ativos?",
       "difficulty": "beginner",
       "slug": {
         "_type": "slug",

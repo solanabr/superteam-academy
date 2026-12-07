@@ -1,12 +1,12 @@
 {
-  "compiledAt": "2026-11-26T12:53:51Z",
+  "compiledAt": "2026-12-07T16:41:30Z",
   "counts": {
     "achievements": 18,
     "courses": 11,
     "l10nCourses": 7,
     "learningPaths": 4,
-    "lessons": 185,
+    "lessons": 191,
     "quests": 5
   },
-  "sha": "4fee8cdd3bcbcc25d571c811ee08ac950a9bcfa4"
+  "sha": "f67924e6840d9377be1012dcaaea9a83cbca7b0b"
 }
