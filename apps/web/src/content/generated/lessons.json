@@ -7515,6 +7515,232 @@
     "title": "Cartórios, diário oficial e validadores"
   },
   {
+    "_id": "lesson-iwb-defi",
+    "_type": "lesson",
+    "blocks": [
+      {
+        "_key": "header",
+        "_type": "prose",
+        "src": "# DeFi: serviços financeiros digitais\n"
+      },
+      {
+        "_key": "video",
+        "_type": "video",
+        "url": "https://www.youtube.com/watch?v=9EsSICPSNx0"
+      },
+      {
+        "_key": "content",
+        "_type": "prose",
+        "src": "![Cartão da aula: DeFi, serviços financeiros digitais. DEX, você troca pela sua carteira. Slippage, estimou 98 e recebeu 97. Garantia maior que a dívida. De onde vem o rendimento?](https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/c3b6a40c2a3f00b918be70ac97eacb706eb095cd9886cc9690a902051a651700.webp)\n\nO professor usa duas bancas de troca de fichas para explicar as finanças descentralizadas, a DeFi, e os riscos que vêm junto.\n\n## Duas bancas de troca\n\nNa primeira banca, uma empresa opera o serviço e pode guardar o saldo do cliente. Na segunda, as pessoas usam as próprias carteiras para interagir com um programa que executa as regras de troca na blockchain. Essa é uma DEX, plataforma descentralizada de troca, e um exemplo de DeFi.\n\n## Pool de liquidez, impacto de preço e slippage\n\n- **Pool de liquidez:** duas prateleiras com fichas de tipos diferentes formam uma reserva para troca. Num modelo comum, o programa usa o saldo dessas reservas para calcular a cotação.\n- **Impacto de preço:** tirar muitas fichas de uma prateleira pequena altera mais o preço. É a mudança causada pela própria troca.\n- **Slippage:** a tela estima 98 fichas para a Lia, as condições mudam antes da execução e ela recebe 97. A diferença entre o esperado e o recebido é o slippage.\n- **Custos:** ainda há a taxa de serviço e a taxa da rede, mesmo quando a cotação é boa.\n\n## Empréstimo com garantia\n\nAlguém toma 100 emprestado e deixa 150 de garantia. Dar mais garantia do que se deve é a sobrecolateralização. Se a garantia cair para 120, o limite previsto pelo serviço no exemplo, parte dela pode ser usada para pagar a dívida. Essa ação é a liquidação. Atenção: aqui, liquidação é o uso da garantia, não a conclusão de um pagamento, como na aula 8.\n\nQuem informa o preço ao programa é um oráculo, um sistema que leva dados externos até a blockchain. Ele pode enviar um preço incorreto. Também há risco de queda do mercado, de falha no código e de problema nas regras do protocolo.\n\n## De onde vem o rendimento?\n\nO rendimento pode vir das taxas pagas por quem troca, dos juros de quem toma empréstimo ou de incentivos distribuídos em tokens. Para cada fonte, o professor sugere duas perguntas: o que sustenta esse rendimento, e o que acontece se ele acabar?\n\n## Pontes\n\nPara cruzar de uma blockchain a outra, uma ponte pode bloquear um ativo de um lado e emitir uma representação dele do outro. Se a ponte falhar, essa representação pode ficar difícil de resgatar.\n\n> **Nota editorial (7 de dezembro de 2026).** Esta aula e o vídeo não são recomendação de investimento. Os números são exemplos do vídeo: cada protocolo define os próprios limites de garantia e de liquidação.\n"
+      },
+      {
+        "_key": "quiz",
+        "_type": "quiz",
+        "questions": [
+          {
+            "explanation": "Numa DEX, as pessoas usam as próprias carteiras para interagir com o programa que faz a troca.",
+            "id": "q1",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. A pessoa usa a carteira dela para interagir com o programa que executa as regras.",
+                "id": "b",
+                "label": "Na DEX, a pessoa troca pela própria carteira"
+              },
+              {
+                "correct": false,
+                "feedback": "Num modelo comum, o programa calcula a cotação a partir das reservas.",
+                "id": "d",
+                "label": "Na DEX, um validador escolhe cada cotação"
+              },
+              {
+                "correct": false,
+                "feedback": "A DEX não tem agência. Ela é um programa na blockchain.",
+                "id": "c",
+                "label": "A DEX só troca reais por dólares em agências"
+              },
+              {
+                "correct": false,
+                "feedback": "Taxa de serviço e taxa de rede podem existir mesmo numa DEX.",
+                "id": "e",
+                "label": "A DEX não cobra taxa de serviço nem de rede"
+              },
+              {
+                "correct": false,
+                "feedback": "Quem pode guardar o saldo é a banca operada por uma empresa, não a DEX.",
+                "id": "a",
+                "label": "Na DEX, a empresa guarda o saldo e cobra menos"
+              }
+            ],
+            "prompt": "O que diferencia uma DEX da banca de troca operada por uma empresa?"
+          },
+          {
+            "explanation": "Slippage é a diferença entre o que a tela estimou e o que a pessoa recebeu.",
+            "id": "q2",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. As condições mudaram antes da execução, e o resultado ficou abaixo do estimado.",
+                "id": "e",
+                "label": "Slippage"
+              },
+              {
+                "correct": false,
+                "feedback": "Comissão é a parte que alguém retém de uma recompensa, como o validador no staking.",
+                "id": "d",
+                "label": "Comissão"
+              },
+              {
+                "correct": false,
+                "feedback": "Liquidação é usar a garantia para pagar uma dívida.",
+                "id": "c",
+                "label": "Liquidação"
+              },
+              {
+                "correct": false,
+                "feedback": "O spread é a diferença embutida numa cotação de câmbio.",
+                "id": "b",
+                "label": "Spread"
+              },
+              {
+                "correct": false,
+                "feedback": "O oráculo leva preços para a blockchain. A diferença entre o estimado e o recebido tem outro nome.",
+                "id": "a",
+                "label": "Oráculo"
+              }
+            ],
+            "prompt": "A tela estimou 98 fichas para a Lia, e ela recebeu 97. Como se chama essa diferença?"
+          },
+          {
+            "explanation": "No limite previsto pelo serviço, parte da garantia pode ser usada para pagar a dívida: é a liquidação.",
+            "id": "q3",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O protocolo não perdoa a dívida. Ele usa a garantia.",
+                "id": "a",
+                "label": "A dívida é perdoada pelo protocolo"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. É a liquidação: parte da garantia é usada para pagar o que se deve.",
+                "id": "c",
+                "label": "Parte da garantia paga a dívida"
+              },
+              {
+                "correct": false,
+                "feedback": "Ao chegar no limite previsto, a garantia pode ser usada.",
+                "id": "e",
+                "label": "Nada, a garantia nunca é tocada"
+              },
+              {
+                "correct": false,
+                "feedback": "O oráculo só informa preços. Ele não guarda nem devolve garantias.",
+                "id": "b",
+                "label": "O oráculo devolve a garantia inteira"
+              },
+              {
+                "correct": false,
+                "feedback": "A dívida não muda por causa da garantia. O que pode mudar é a garantia ser usada.",
+                "id": "d",
+                "label": "O empréstimo dobra de valor sozinho"
+              }
+            ],
+            "prompt": "Alguém toma 100 emprestado e deixa 150 de garantia. Se a garantia cai para 120, o limite do serviço, o que pode acontecer?"
+          },
+          {
+            "explanation": "O oráculo leva dados externos, como preços, até a blockchain, e pode enviar um preço incorreto.",
+            "id": "q4",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Quem confere assinaturas são os validadores da rede.",
+                "id": "b",
+                "label": "Validar as assinaturas das transações"
+              },
+              {
+                "correct": false,
+                "feedback": "As regras do protocolo definem os juros. O oráculo traz dados de fora.",
+                "id": "e",
+                "label": "Definir a taxa de juros do protocolo"
+              },
+              {
+                "correct": false,
+                "feedback": "A garantia fica com o programa do serviço, não com o oráculo.",
+                "id": "a",
+                "label": "Guardar a garantia de quem toma empréstimo"
+              },
+              {
+                "correct": false,
+                "feedback": "Isso é o off-ramp, feito por um prestador.",
+                "id": "c",
+                "label": "Converter tokens em reais na conta"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. E ele pode errar, enviando um preço incorreto.",
+                "id": "d",
+                "label": "Levar dados externos, como preços, à blockchain"
+              }
+            ],
+            "prompt": "Qual é o papel de um oráculo num serviço DeFi?"
+          },
+          {
+            "explanation": "O rendimento pode vir de taxas, de juros ou de incentivos em tokens. Pergunte o que o sustenta.",
+            "id": "q5",
+            "multiSelect": true,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. Quem troca paga taxas, e parte delas pode virar rendimento.",
+                "id": "a",
+                "label": "Das taxas pagas por quem troca"
+              },
+              {
+                "correct": false,
+                "feedback": "Validadores não garantem perdas de quem usa um serviço DeFi.",
+                "id": "d",
+                "label": "De uma garantia do validador contra perdas"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Os juros dos empréstimos são uma fonte de rendimento.",
+                "id": "b",
+                "label": "Dos juros pagos por quem toma empréstimo"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. E vale perguntar o que acontece quando o incentivo acabar.",
+                "id": "c",
+                "label": "De incentivos distribuídos em tokens"
+              },
+              {
+                "correct": false,
+                "feedback": "O Banco Central não financia rendimentos de serviços DeFi.",
+                "id": "e",
+                "label": "Da emissão de reais pelo Banco Central"
+              }
+            ],
+            "prompt": "Segundo a aula, de onde pode vir o rendimento de um serviço DeFi?"
+          }
+        ]
+      }
+    ],
+    "skills": [
+      "spl-tokens",
+      "solana-fundamentals"
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "defi-servicos-financeiros-digitais"
+    },
+    "title": "DeFi: serviços financeiros digitais"
+  },
+  {
     "_id": "lesson-iwb-evolucao-web",
     "_type": "lesson",
     "blocks": [
@@ -8642,6 +8868,458 @@
     "title": "Mito ou verdade?"
   },
   {
+    "_id": "lesson-iwb-nfts-credenciais",
+    "_type": "lesson",
+    "blocks": [
+      {
+        "_key": "header",
+        "_type": "prose",
+        "src": "# NFTs, comunidades, jogos e credenciais\n"
+      },
+      {
+        "_key": "video",
+        "_type": "video",
+        "url": "https://www.youtube.com/watch?v=4LgQRepXjKk"
+      },
+      {
+        "_key": "content",
+        "_type": "prose",
+        "src": "![Cartão da aula: NFTs, comunidades, jogos e credenciais. NFT, cada unidade tem identidade própria. Emitido pelo festival? Já foi usado? Metadados, a etiqueta da caixa. Quer vender camisetas? Leia a licença.](https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/d0246369d814337a8114f6569b6de39096714b09212fbf766ac668c02c8ef11c.webp)\n\nO professor leva a Lia a um festival digital para explicar o NFT e os usos dele em ingressos, certificados, comunidades e jogos.\n\n## Ingressos numerados\n\nA Lia tem um ingresso para a cadeira 12, e a Bia, para a cadeira 13. Os dois custaram o mesmo preço, mas, se elas trocarem de ingresso, trocam também de lugar. Essa é a ideia do NFT, token não fungível. Um token é uma unidade registrada numa blockchain, e não fungível significa que cada unidade tem identidade própria, como um ingresso numerado.\n\nNa portaria, a equipe faz duas perguntas: o ingresso foi emitido pelo festival? Já foi usado? Um ingresso usado continua autêntico, mas a portaria recusa a segunda entrada. Origem e autorização para entrar são verificações diferentes.\n\n## Certificados, comunidades e jogos\n\n- **Credencial verificável:** a Lia termina uma oficina e recebe um certificado digital. Outra pessoa consegue conferir quem o emitiu. Os dados pessoais podem ficar fora do registro público, e esse tipo de certificado pode ser emitido até sem NFT.\n- **Fidelidade e comunidade:** um cartão digital marca as visitas à padaria, e um passe libera a entrada nos encontros do bairro.\n- **Jogos:** um capacete digital desbloqueia uma missão. Para valer em outro jogo, esse jogo precisa reconhecer o capacete.\n\n## Metadados e NFTs comprimidos\n\nUma lembrança digital mostra o nome da obra, o número da edição e a imagem. O nome, a edição e o endereço onde a imagem está guardada são metadados: informações que descrevem o item, como a etiqueta que identifica uma caixa no armazém e diz onde encontrá-la. Se a imagem estiver fora da blockchain e ficar indisponível, o registro da lembrança pode continuar existindo, mesmo que a imagem deixe de aparecer.\n\nPara emitir 10 mil passes como NFTs comprimidos, a rede guarda um resumo digital do conjunto numa estrutura chamada árvore de Merkle. Com esse resumo e uma prova digital, dá para verificar se um passe específico faz parte do conjunto. Assim, a emissão ocupa menos espaço na rede.\n\n## O registro e a licença\n\nO registro na rede mostra qual carteira controla a lembrança. Se a Lia quiser estampar a arte em camisetas para vender, a resposta está na licença: o conjunto de condições que diz como a obra pode ser usada. Controlar o NFT não dá, por si só, o direito de uso comercial da arte.\n"
+      },
+      {
+        "_key": "quiz",
+        "_type": "quiz",
+        "questions": [
+          {
+            "explanation": "Não fungível quer dizer que cada unidade tem identidade própria, como um ingresso numerado.",
+            "id": "q1",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Trocar o ingresso troca o lugar. Por isso ele não é fungível.",
+                "id": "b",
+                "label": "Porque o festival pode trocá-lo por outro igual"
+              },
+              {
+                "correct": false,
+                "feedback": "A velocidade da internet não tem relação com a fungibilidade.",
+                "id": "d",
+                "label": "Porque ele só funciona com internet rápida"
+              },
+              {
+                "correct": false,
+                "feedback": "Um token é uma unidade registrada numa blockchain.",
+                "id": "e",
+                "label": "Porque fica guardado fora de qualquer blockchain"
+              },
+              {
+                "correct": false,
+                "feedback": "Os ingressos da Lia e da Bia custaram o mesmo preço.",
+                "id": "a",
+                "label": "Porque custou mais caro que os outros ingressos"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Como um lugar numerado, cada unidade é única.",
+                "id": "c",
+                "label": "Porque cada unidade tem identidade própria"
+              }
+            ],
+            "prompt": "Por que o ingresso da cadeira 12 ajuda a explicar um token não fungível?"
+          },
+          {
+            "explanation": "O ingresso continua autêntico, mas já foi usado, e a portaria recusa a segunda entrada.",
+            "id": "q2",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. Origem e autorização para entrar são verificações diferentes.",
+                "id": "d",
+                "label": "Recusa a entrada, mesmo sendo autêntico"
+              },
+              {
+                "correct": false,
+                "feedback": "Autêntico responde à origem. A autorização para entrar é outra verificação.",
+                "id": "a",
+                "label": "Libera, porque o ingresso é autêntico"
+              },
+              {
+                "correct": false,
+                "feedback": "A portaria recusa a entrada. O registro do ingresso continua existindo.",
+                "id": "c",
+                "label": "Apaga o ingresso do registro da rede"
+              },
+              {
+                "correct": false,
+                "feedback": "A portaria confere o ingresso. Ela não emite outro.",
+                "id": "b",
+                "label": "Emite um ingresso novo para a cadeira"
+              },
+              {
+                "correct": false,
+                "feedback": "O ingresso já foi usado. A regra do festival é recusar a segunda entrada.",
+                "id": "e",
+                "label": "Pede um novo pagamento e libera"
+              }
+            ],
+            "prompt": "Um ingresso autêntico já foi usado. O que a portaria faz na segunda tentativa de entrada?"
+          },
+          {
+            "explanation": "Metadados são informações que descrevem o item: nome, edição e onde a imagem está guardada.",
+            "id": "q3",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "A licença diz como a obra pode ser usada. Os metadados descrevem o item.",
+                "id": "d",
+                "label": "A licença de uso comercial da obra"
+              },
+              {
+                "correct": false,
+                "feedback": "A chave privada é o segredo de quem assina. Não é um dado do item.",
+                "id": "a",
+                "label": "A chave privada da carteira que recebeu o item"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Nome, edição e o endereço onde a imagem está guardada, como a etiqueta de uma caixa.",
+                "id": "b",
+                "label": "Informações que descrevem o item"
+              },
+              {
+                "correct": false,
+                "feedback": "A lembrança foi recebida no mural. Os metadados descrevem o item.",
+                "id": "c",
+                "label": "O preço pago pela lembrança no festival"
+              },
+              {
+                "correct": false,
+                "feedback": "Essa prova é usada nos NFTs comprimidos, com a árvore de Merkle.",
+                "id": "e",
+                "label": "A prova de que o passe faz parte do conjunto"
+              }
+            ],
+            "prompt": "O que são os metadados de uma lembrança digital?"
+          },
+          {
+            "explanation": "Com NFTs comprimidos, a rede guarda um resumo do conjunto, e a emissão ocupa menos espaço.",
+            "id": "q4",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "A compressão não mexe na imagem. Ela muda como a rede guarda o conjunto.",
+                "id": "a",
+                "label": "Para cada passe ganhar uma imagem menor"
+              },
+              {
+                "correct": false,
+                "feedback": "Os passes continuam tendo um emissor, o festival.",
+                "id": "b",
+                "label": "Para os passes dispensarem um emissor"
+              },
+              {
+                "correct": false,
+                "feedback": "Para valer em outro jogo, esse jogo precisa reconhecer o item.",
+                "id": "d",
+                "label": "Para os passes valerem em qualquer jogo"
+              },
+              {
+                "correct": false,
+                "feedback": "A compressão não esconde quem controla cada passe.",
+                "id": "c",
+                "label": "Para ninguém saber qual carteira tem cada passe"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. A rede guarda um resumo do conjunto numa árvore de Merkle.",
+                "id": "e",
+                "label": "Para a emissão ocupar menos espaço na rede"
+              }
+            ],
+            "prompt": "Por que o festival emitiria os 10 mil passes como NFTs comprimidos?"
+          },
+          {
+            "explanation": "O registro mostra quem controla a lembrança. O uso comercial da arte depende da licença.",
+            "id": "q5",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O registro mostra qual carteira controla a lembrança, não o direito de uso.",
+                "id": "b",
+                "label": "No registro da carteira dona"
+              },
+              {
+                "correct": false,
+                "feedback": "O certificado comprova a oficina. Não trata da arte do mural.",
+                "id": "e",
+                "label": "No certificado da oficina"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. A licença diz se a imagem pode ser usada num produto para vender.",
+                "id": "a",
+                "label": "Na licença da obra"
+              },
+              {
+                "correct": false,
+                "feedback": "Os metadados descrevem o item. As condições de uso estão na licença.",
+                "id": "c",
+                "label": "Nos metadados do item"
+              },
+              {
+                "correct": false,
+                "feedback": "A portaria confere ingressos. Não decide sobre uso comercial.",
+                "id": "d",
+                "label": "Na portaria do festival"
+              }
+            ],
+            "prompt": "A Lia quer vender camisetas com a arte da lembrança. Onde ela encontra a resposta?"
+          }
+        ]
+      }
+    ],
+    "skills": [
+      "token-metadata",
+      "state-compression"
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "nfts-comunidades-jogos-e-credenciais"
+    },
+    "title": "NFTs, comunidades, jogos e credenciais"
+  },
+  {
+    "_id": "lesson-iwb-pagamentos-staking",
+    "_type": "lesson",
+    "blocks": [
+      {
+        "_key": "header",
+        "_type": "prose",
+        "src": "# Pagamentos, stablecoins e staking\n"
+      },
+      {
+        "_key": "video",
+        "_type": "video",
+        "url": "https://www.youtube.com/watch?v=9b5Xi0b-f4s"
+      },
+      {
+        "_key": "content",
+        "_type": "prose",
+        "src": "![Cartão da aula: Pagamentos, stablecoins e staking. Solana Pay, o pedido no QR Code. A loja confere token, valor e endereço. Tesouraria, quanto sai e quanto chega. Staking, delegar SOL a um validador.](https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/7bfeb33900711364044e95b2c6a5d79a43b48b9f2ae03cb5b31dcfb57928e004.webp)\n\nO professor volta ao edifício Horizonte para seguir três caminhos do dinheiro numa mesma manhã. Na segunda parte do vídeo, explica quem confere e vota na rede Solana.\n\n## Três caminhos do dinheiro\n\nDois vizinhos dividem uma conta, um cliente paga a padaria da Lia e a padaria paga a farinha ao fornecedor: pessoa para pessoa, cliente para loja e empresa para fornecedor.\n\n- **Solana Pay:** um padrão para apresentar o pedido e pagar por QR Code, por link ou dentro do aplicativo da loja. O caixa mostra o QR Code do pedido 27, e o cliente paga pela carteira digital.\n- **Stablecoin:** o cliente paga com um token que busca valer perto de um dólar. Essa referência pode se perder se a paridade não se mantiver.\n- **Conferência:** antes de dar baixa no pedido, a loja confere na Solana se recebeu o token certo, no valor certo e no endereço correto.\n\n## Entrada, transferência e saída\n\n- **On-ramp:** um prestador converte reais em tokens.\n- **Transferência:** a Solana registra a passagem dos tokens entre carteiras num histórico compartilhado por vários computadores. A liquidação na rede pode acontecer fora do horário bancário, enquanto a rede estiver disponível.\n- **Off-ramp:** um prestador converte os tokens e credita reais na conta do fornecedor. O prazo depende do serviço contratado.\n\nQuando o fornecedor está no exterior, o pagamento costuma passar por uma remessa internacional. A tesouraria, a área que controla entradas e saídas, compara quanto sai, quanto chega em moeda local e quando o valor pode ser usado. Nessa conta entram a taxa da rede, as tarifas dos prestadores e o spread, a diferença embutida na cotação. As pontas do trajeto podem exigir identificação, limites e o cumprimento de regras regulatórias e fiscais.\n\n## Staking e validadores\n\nNa Solana, os validadores conferem transações, ajudam a publicar os blocos e votam sobre qual histórico a rede aceita. Esse acordo é o consenso. Na prova de participação (proof of stake), o peso do voto depende da quantidade de SOL ativo que apoia cada validador. Colocar SOL a serviço desse mecanismo é fazer staking.\n\n- **Delegação:** a Lia registra, na sua conta de stake, o apoio a um validador. No stake nativo, ela mantém a chave que autoriza a retirada.\n- **Épocas:** o saldo ativo muda na virada desses períodos. Depois de pedir a desativação, a Lia espera o saldo ficar inativo para retirar.\n- **Recompensas:** parte vem da emissão de SOL novo, a inflação. O desempenho do validador conta, e a comissão é a parte que ele retém. No exemplo fictício do vídeo, com recompensa bruta de 1 SOL e comissão de 5%, a Lia recebe 0,95 SOL.\n\n> **Nota editorial (7 de dezembro de 2026).** A primeira parte do vídeo termina com uma pergunta: se o armazém já recebeu o token, que etapa falta para pagar as contas em reais? A resposta é o off-ramp. Esta aula não é recomendação de investimento: as recompensas de staking variam e são pagas em SOL, cujo preço oscila.\n"
+      },
+      {
+        "_key": "quiz",
+        "_type": "quiz",
+        "questions": [
+          {
+            "explanation": "A loja confere na Solana o token, o valor e o endereço antes de dar baixa no pedido.",
+            "id": "q1",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O banco do cliente não entra nessa conferência. A loja olha o que chegou na rede.",
+                "id": "a",
+                "label": "Se o cliente tem saldo em reais no banco"
+              },
+              {
+                "correct": false,
+                "feedback": "Validadores conferem as regras da transação, não o nome de ninguém.",
+                "id": "b",
+                "label": "Se o validador aprovou o nome do cliente"
+              },
+              {
+                "correct": false,
+                "feedback": "O QR Code só apresenta o pedido. O que confirma o pagamento é o registro na rede.",
+                "id": "d",
+                "label": "Se o QR Code foi impresso pelo caixa certo"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Token certo, valor certo e endereço correto: aí o pedido está pago.",
+                "id": "c",
+                "label": "Se recebeu o token, o valor e o endereço certos"
+              },
+              {
+                "correct": false,
+                "feedback": "A liquidação na rede pode acontecer fora do horário bancário.",
+                "id": "e",
+                "label": "Se o pagamento caiu dentro do horário bancário"
+              }
+            ],
+            "prompt": "Antes de dar baixa no pedido 27, o que a loja confere na Solana?"
+          },
+          {
+            "explanation": "No stake nativo, o validador ganha peso de voto e a Lia mantém a chave de retirada.",
+            "id": "q2",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. A Lia delega o apoio, mas mantém a chave que autoriza a retirada.",
+                "id": "d",
+                "label": "A Lia continua com ela"
+              },
+              {
+                "correct": false,
+                "feedback": "O validador ganha peso de voto, mas não a chave de retirada.",
+                "id": "a",
+                "label": "O validador escolhido"
+              },
+              {
+                "correct": false,
+                "feedback": "A virada da época muda o saldo ativo. A chave continua com a Lia o tempo todo.",
+                "id": "e",
+                "label": "Ninguém, até a época virar"
+              },
+              {
+                "correct": false,
+                "feedback": "O on-ramp converte reais em tokens. Não tem relação com a conta de stake.",
+                "id": "c",
+                "label": "O prestador do on-ramp"
+              },
+              {
+                "correct": false,
+                "feedback": "A fundação não guarda chaves de quem faz staking.",
+                "id": "b",
+                "label": "A Solana Foundation"
+              }
+            ],
+            "prompt": "No stake nativo, quem fica com a chave que autoriza a retirada?"
+          },
+          {
+            "explanation": "O spread é a diferença embutida na cotação, somada à taxa da rede e às tarifas.",
+            "id": "q3",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "A tarifa do prestador é cobrada à parte. O spread vem embutido.",
+                "id": "c",
+                "label": "A tarifa fixa do prestador"
+              },
+              {
+                "correct": false,
+                "feedback": "O prazo depende do serviço contratado. Não é o spread.",
+                "id": "b",
+                "label": "O prazo para o crédito em reais"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. É a diferença que vem dentro da taxa de câmbio usada.",
+                "id": "e",
+                "label": "A diferença embutida na cotação"
+              },
+              {
+                "correct": false,
+                "feedback": "A taxa da rede é outro custo. O spread está na cotação.",
+                "id": "a",
+                "label": "A taxa paga à rede em SOL"
+              },
+              {
+                "correct": false,
+                "feedback": "Limites são regras das pontas do trajeto, não o spread.",
+                "id": "d",
+                "label": "O limite de valor por operação"
+              }
+            ],
+            "prompt": "Na conta da tesouraria, o que é o spread?"
+          },
+          {
+            "explanation": "Em proof of stake, o peso do voto depende do SOL ativo que apoia o validador.",
+            "id": "q4",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Conferir transações é o trabalho dele, mas não define o peso do voto.",
+                "id": "b",
+                "label": "Do número de transações que ele confere"
+              },
+              {
+                "correct": false,
+                "feedback": "O desempenho afeta as recompensas. O peso vem do SOL ativo.",
+                "id": "c",
+                "label": "Do tempo que o computador dele está ligado"
+              },
+              {
+                "correct": false,
+                "feedback": "Publicar blocos faz parte do papel, não define o peso do voto.",
+                "id": "d",
+                "label": "De quantos blocos ele já publicou na rede"
+              },
+              {
+                "correct": false,
+                "feedback": "A localização não pesa. O que pesa é o SOL ativo delegado.",
+                "id": "e",
+                "label": "Da cidade onde o validador está instalado"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Mais SOL ativo apoiando o validador, mais peso no voto.",
+                "id": "a",
+                "label": "Da quantidade de SOL ativo que o apoia"
+              }
+            ],
+            "prompt": "Na prova de participação, do que depende o peso do voto de um validador?"
+          },
+          {
+            "explanation": "1 SOL menos a comissão de 5% (0,05 SOL) dá 0,95 SOL. É um exemplo fictício.",
+            "id": "q5",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Esse é o valor da comissão, a parte do validador.",
+                "id": "b",
+                "label": "0,05 SOL"
+              },
+              {
+                "correct": false,
+                "feedback": "A comissão sai da recompensa bruta antes de chegar à Lia.",
+                "id": "a",
+                "label": "1 SOL"
+              },
+              {
+                "correct": false,
+                "feedback": "A comissão é descontada, não somada.",
+                "id": "c",
+                "label": "1,05 SOL"
+              },
+              {
+                "correct": false,
+                "feedback": "5% de 1 SOL é 0,05, não 0,5.",
+                "id": "e",
+                "label": "0,5 SOL"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. 1 SOL menos 5% de comissão dá 0,95 SOL.",
+                "id": "d",
+                "label": "0,95 SOL"
+              }
+            ],
+            "prompt": "A recompensa bruta da posição da Lia é 1 SOL, e a comissão do validador é 5%. Quanto ela recebe?"
+          }
+        ]
+      }
+    ],
+    "skills": [
+      "solana-pay",
+      "spl-tokens"
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "pagamentos-stablecoins-e-staking"
+    },
+    "title": "Pagamentos, stablecoins e staking"
+  },
+  {
     "_id": "lesson-iwb-por-que-solana",
     "_type": "lesson",
     "blocks": [
@@ -8866,6 +9544,232 @@
       "current": "por-que-a-solana"
     },
     "title": "Por que a Solana?"
+  },
+  {
+    "_id": "lesson-iwb-primeira-pratica",
+    "_type": "lesson",
+    "blocks": [
+      {
+        "_key": "header",
+        "_type": "prose",
+        "src": "# Primeira experiência prática e segura\n"
+      },
+      {
+        "_key": "video",
+        "_type": "video",
+        "url": "https://www.youtube.com/watch?v=VqoRbvGd1k8"
+      },
+      {
+        "_key": "content",
+        "_type": "prose",
+        "src": "![Cartão da aula: Primeira experiência prática e segura. Carteira separada e duas contas de teste. Faucet, SOL de teste para a padaria. Envie 0,01 SOL ao armazém. No explorador, resultado, transferência e taxa.](https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/dfe43c4ff31ea47d1c595a21af08876d08700a2db1f47fed5033c5f68e65d202.webp)\n\nO professor propõe um ensaio: antes de pagar a farinha de verdade, a Lia treina o caminho com uma quantia pequena, na rede de testes. A padaria envia, o armazém recebe, e no fim ela abre o registro para conferir se o pagamento chegou ao destino certo.\n\n## Três nomes parecidos\n\n- **Solana:** a rede onde a transferência é registrada.\n- **Solana Labs:** uma empresa que desenvolve produtos e ferramentas para o ecossistema Solana.\n- **Solana Foundation:** uma organização sem fins lucrativos que apoia a rede e opera o faucet usado na aula.\n\n## Preparar o ambiente\n\nA Devnet é a rede pública de testes da Solana, como uma área de treinamento do armazém: as operações seguem um processo parecido com o real, mas com SOL de teste.\n\n1. Crie uma carteira separada, compatível com a Solana, com uma frase de recuperação nova. O vídeo usa a Phantom.\n2. Prepare duas contas de teste, que podem ficar no mesmo aplicativo: uma para a padaria e outra para o armazém. Cada uma tem um endereço público diferente.\n3. Nas configurações da carteira, selecione a Solana Devnet.\n\n## Pegar SOL de teste\n\nQuem paga é a padaria, então é ela que precisa de SOL de teste. Abra o faucet da Solana Foundation em [faucet.solana.com](https://faucet.solana.com) (faucet, em inglês, quer dizer torneira). Cole o endereço público da padaria e peça saldo na Devnet. Essa distribuição se chama airdrop. Na carteira, o saldo de teste aparece na conta padaria.\n\nGuarde a diferença, porque ela evita uma troca comum: para abastecer, use o endereço da padaria; para pagar a farinha, o endereço do armazém.\n\n## Enviar 0,01 SOL\n\nNa conta padaria, escolha enviar SOL e cole o endereço público do armazém. Compare o endereço completo e digite 0,01. Antes de confirmar, responda:\n\n- **Em qual rede estou?** Na Devnet.\n- **De onde sai o saldo?** Da conta padaria.\n- **Para onde vai?** Para o endereço do armazém.\n- **Quanto chega?** 0,01 SOL de teste.\n- **Quanto a padaria precisa ter?** O valor do envio mais a taxa da rede.\n\n## Conferir no explorador\n\nO explorador é um site que mostra os registros da blockchain, e a consulta não exige conectar a carteira. Confira se ele está na Devnet, cole a assinatura da transação e procure três coisas: o resultado, a transferência (da padaria para o armazém, 0,01 SOL) e a taxa cobrada pela rede.\n\nA Mainnet é a rede de produção, onde o SOL tem valor econômico. Cada rede tem saldos e registros próprios, como o armazém 7, que guarda um registro dos exercícios do curso e outro das entregas reais. Por isso a carteira precisa estar na Devnet antes do envio.\n\n> **Nota editorial (7 de dezembro de 2026).** O faucet pode limitar a quantidade e a frequência dos pedidos. Se o pedido falhar, espere e tente de novo mais tarde. SOL de teste não tem valor econômico e não pode ser vendido.\n"
+      },
+      {
+        "_key": "quiz",
+        "_type": "quiz",
+        "questions": [
+          {
+            "explanation": "Quem paga é a padaria, então é o endereço dela que recebe SOL de teste do faucet.",
+            "id": "q1",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. A padaria envia, então ela precisa do saldo e da taxa.",
+                "id": "c",
+                "label": "A conta padaria, porque é ela que paga"
+              },
+              {
+                "correct": false,
+                "feedback": "Cada conta tem um endereço público diferente.",
+                "id": "b",
+                "label": "As duas, usando o mesmo endereço"
+              },
+              {
+                "correct": false,
+                "feedback": "A fundação opera o faucet. O saldo vai para a conta da padaria.",
+                "id": "e",
+                "label": "Uma conta da Solana Foundation"
+              },
+              {
+                "correct": false,
+                "feedback": "Quem recebe não precisa de saldo para isso. Quem paga precisa.",
+                "id": "a",
+                "label": "A conta armazém, porque é ela que recebe"
+              },
+              {
+                "correct": false,
+                "feedback": "Na Devnet também há taxa, paga com SOL de teste.",
+                "id": "d",
+                "label": "Nenhuma, porque na Devnet não há taxa"
+              }
+            ],
+            "prompt": "No ensaio da Lia, qual conta precisa receber SOL de teste do faucet?"
+          },
+          {
+            "explanation": "Solana é a rede, Solana Labs é uma empresa e a Solana Foundation é uma organização sem fins lucrativos.",
+            "id": "q2",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "A Solana Labs é uma empresa que desenvolve produtos. A fundação é sem fins lucrativos.",
+                "id": "a",
+                "label": "A empresa que é dona da rede Solana"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Ela também opera o faucet usado na aula.",
+                "id": "b",
+                "label": "Uma organização sem fins lucrativos"
+              },
+              {
+                "correct": false,
+                "feedback": "Essa é a Devnet.",
+                "id": "d",
+                "label": "A rede pública de testes da Solana"
+              },
+              {
+                "correct": false,
+                "feedback": "A Phantom, usada no vídeo, é um exemplo de carteira.",
+                "id": "e",
+                "label": "Uma carteira compatível com a Solana"
+              },
+              {
+                "correct": false,
+                "feedback": "Esse é o SOL.",
+                "id": "c",
+                "label": "O token usado para pagar as taxas da rede"
+              }
+            ],
+            "prompt": "Quem é a Solana Foundation?"
+          },
+          {
+            "explanation": "A padaria precisa do valor do envio mais a taxa da rede.",
+            "id": "q3",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "A taxa soma, não desconta.",
+                "id": "c",
+                "label": "0,01 SOL menos a taxa"
+              },
+              {
+                "correct": false,
+                "feedback": "Falta a taxa da rede.",
+                "id": "a",
+                "label": "Exatamente 0,01 SOL"
+              },
+              {
+                "correct": false,
+                "feedback": "Falta o valor do envio.",
+                "id": "b",
+                "label": "Só a taxa da rede"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. O valor do envio mais a taxa da rede.",
+                "id": "d",
+                "label": "0,01 SOL mais a taxa"
+              },
+              {
+                "correct": false,
+                "feedback": "Na Devnet a taxa também existe, paga com SOL de teste.",
+                "id": "e",
+                "label": "Nada, na Devnet é grátis"
+              }
+            ],
+            "prompt": "A padaria vai enviar 0,01 SOL de teste ao armazém. Quanto ela precisa ter?"
+          },
+          {
+            "explanation": "No explorador, a Lia confere o resultado, a transferência e a taxa.",
+            "id": "q4",
+            "multiSelect": true,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O explorador mostra registros públicos. A frase de recuperação nunca aparece ali.",
+                "id": "d",
+                "label": "A frase de recuperação da padaria"
+              },
+              {
+                "correct": false,
+                "feedback": "O explorador mostra o registro na blockchain, não contas em reais.",
+                "id": "e",
+                "label": "O saldo em reais do armazém"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Primeiro ela vê se a transação foi executada com sucesso.",
+                "id": "a",
+                "label": "O resultado da transação"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Da padaria para o armazém, 0,01 SOL.",
+                "id": "b",
+                "label": "A transferência: origem, destino e valor"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Quanto a rede cobrou para processar a operação.",
+                "id": "c",
+                "label": "A taxa cobrada pela rede"
+              }
+            ],
+            "prompt": "No explorador, o que a Lia confere sobre o pagamento de treino?"
+          },
+          {
+            "explanation": "Mainnet e Devnet têm saldos e registros próprios, então o envio de treino precisa sair da Devnet.",
+            "id": "q5",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O explorador também mostra a Devnet. Basta escolher a rede.",
+                "id": "c",
+                "label": "Porque o explorador só funciona na Mainnet"
+              },
+              {
+                "correct": false,
+                "feedback": "SOL de teste não tem valor econômico.",
+                "id": "d",
+                "label": "Porque o SOL de teste vale mais na Devnet"
+              },
+              {
+                "correct": false,
+                "feedback": "O motivo não é a taxa. É que cada rede tem os seus próprios saldos.",
+                "id": "a",
+                "label": "Porque a Devnet cobra taxas mais altas"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. O pagamento de treino precisa sair e chegar na Devnet.",
+                "id": "e",
+                "label": "Porque cada rede tem saldos e registros próprios"
+              },
+              {
+                "correct": false,
+                "feedback": "A Mainnet aceita envios. Lá o SOL tem valor econômico.",
+                "id": "b",
+                "label": "Porque a Mainnet não aceita envios entre contas"
+              }
+            ],
+            "prompt": "Por que a Lia confere que a carteira está na Devnet antes de enviar?"
+          }
+        ]
+      }
+    ],
+    "skills": [
+      "keypairs-wallets",
+      "transactions"
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "primeira-experiencia-pratica-segura"
+    },
+    "title": "Primeira experiência prática e segura"
   },
   {
     "_id": "lesson-iwb-privacidade-e-rwa",
@@ -9317,6 +10221,458 @@
       "current": "quem-constroi-o-ecossistema"
     },
     "title": "Quem constrói o ecossistema"
+  },
+  {
+    "_id": "lesson-iwb-seguranca",
+    "_type": "lesson",
+    "blocks": [
+      {
+        "_key": "header",
+        "_type": "prose",
+        "src": "# Segurança e participação responsável\n"
+      },
+      {
+        "_key": "video",
+        "_type": "video",
+        "url": "https://www.youtube.com/watch?v=Yd3e9nGHMdc"
+      },
+      {
+        "_key": "content",
+        "_type": "prose",
+        "src": "![Cartão da aula: Segurança e participação responsável. Pressa e logotipo copiado, engenharia social. Confira o domínio e o endereço completo. Enviar não é o mesmo que permitir. Revogar não desfaz um envio.](https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/1497aa09d0e3d0134747b0aa363003e471d68d478537baa6d2845d8cb1283510.webp)\n\nO professor parte de uma mensagem estranha que a Lia recebe para mostrar como um golpe funciona e o que conferir antes de assinar.\n\n## Um pedido estranho\n\nA Lia acaba de concluir uma oficina no armazém 7. De volta à padaria, recebe: \"Seu certificado está pronto. Abra o link em 5 minutos ou você perderá o acesso.\" A página tem o logotipo do armazém, o nome da oficina e um botão para conectar a carteira. Depois vem outro pedido: permitir que um endereço acesse até 20 dólares digitais. Ela só queria abrir um certificado.\n\nA Lia fecha a página e liga para a equipe da oficina pelo número que já tinha salvo. O certificado está no portal oficial, e a mensagem veio de um endereço falso.\n\n- **Phishing:** uma página ou mensagem falsa criada para conseguir dados ou permissões.\n- **Engenharia social:** usar o nome da oficina e inventar um prazo curto. O golpe funciona melhor quando a vítima sente que precisa decidir antes de conferir.\n\n## Conferir a cobrança\n\nNa mesma tarde chega uma cobrança esperada: o fornecedor entregou a farinha, e o combinado foi 20 dólares digitais em USDC, uma stablecoin atrelada ao dólar. Na carteira, a Lia confere a rede Solana, o token USDC, o valor e a taxa da rede, paga em SOL. O valor e a taxa aparecem separados.\n\n- **Destino:** a tela pode abreviar o endereço. A Lia confere o endereço completo pelo canal que já usa com o fornecedor. Se um e-mail trouxer um endereço novo, ela confirma a mudança com o fornecedor antes de assinar.\n- **Origem:** ela abre o aplicativo por um caminho conhecido. Num site, confere o domínio na barra do navegador. O logotipo pode ser copiado; o domínio mostra a origem do pedido.\n\n## Enviar ou permitir?\n\nEnviar 20 dólares é uma coisa. Permitir que alguém mova esses 20 dólares é outra. Ao aprovar um envio, a carteira autoriza uma transferência específica. Com uma permissão, outro endereço pode mover mais tokens, e também em outros momentos.\n\n- **Conectar:** o site passa a conhecer o endereço público e pode apresentar pedidos.\n- **Assinar:** dá efeito ao pedido. Uma assinatura pode provar que você controla a carteira, autorizar um envio ou conceder uma permissão.\n- **Desconectar:** encerra a conexão com o site. Uma permissão já registrada na blockchain exige outra ação para sair.\n- **Revogar:** cancela a permissão para movimentações futuras. Um envio já executado não se desfaz.\n\n## Endereço, chaves e custódia\n\nO endereço público pode ser compartilhado para receber, como uma chave Pix. A chave privada assina, e a frase de recuperação restaura as chaves: as duas são exclusivas de quem tem a carteira. Quem controla as próprias chaves está na autocustódia. Quem deixa as chaves com uma empresa usa custódia de terceiros e assume o risco de contraparte, como erros ou ataques à empresa.\n\n## Oferta de rendimento\n\nUm anúncio promete: deposite 100 dólares digitais e receba 5 todo mês. Antes do número, a Lia pergunta de onde saem esses 5: juros, taxas do serviço ou um incentivo temporário? A empresa tem liquidez para cumprir o que promete? Se o pagamento vier numa moeda desconhecida, ela pode valer muito hoje e nada amanhã. Também importa se as regras do protocolo são bem formuladas e se o oráculo informa preços corretos.\n\nDepois do pagamento, a operação pode ser consultada no explorador, como num extrato. Antes de confirmar qualquer operação: a origem é o site ou o aplicativo oficial? O destino está correto? Os valores estão exatos?\n\n> **Nota editorial (7 de dezembro de 2026).** Receber 5 por mês sobre 100 é 5% ao mês, 60% ao ano mesmo sem juros compostos. Uma promessa desse tamanho pede desconfiança redobrada.\n"
+      },
+      {
+        "_key": "quiz",
+        "_type": "quiz",
+        "questions": [
+          {
+            "explanation": "Usar um nome conhecido e inventar um prazo curto é engenharia social.",
+            "id": "q1",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Custódia de terceiros é deixar as chaves com uma empresa. A mensagem tenta apressar a Lia.",
+                "id": "c",
+                "label": "Custódia de terceiros"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. O nome conhecido e o prazo curto criam pressa para a vítima não conferir.",
+                "id": "b",
+                "label": "Engenharia social"
+              },
+              {
+                "correct": false,
+                "feedback": "Prova de participação é como a rede pesa os votos dos validadores.",
+                "id": "e",
+                "label": "Prova de participação"
+              },
+              {
+                "correct": false,
+                "feedback": "Liquidação é a conclusão de uma transferência.",
+                "id": "d",
+                "label": "Liquidação na rede"
+              },
+              {
+                "correct": false,
+                "feedback": "Revogar cancela uma permissão. A mensagem tenta conseguir uma.",
+                "id": "a",
+                "label": "Revogação de permissão"
+              }
+            ],
+            "prompt": "A mensagem usa o nome da oficina e diz: \"abra o link em 5 minutos ou perca o acesso\". Que técnica é essa?"
+          },
+          {
+            "explanation": "Enviar autoriza uma transferência específica. Permitir deixa outro endereço mover tokens, também depois.",
+            "id": "q2",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Isso é conectar. Permitir vai além.",
+                "id": "d",
+                "label": "Só mostra ao site o endereço público"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. E não só naquele momento, mas também depois.",
+                "id": "c",
+                "label": "Deixa outro endereço mover os tokens dela"
+              },
+              {
+                "correct": false,
+                "feedback": "Isso seria um envio. Uma permissão deixa outro endereço mover os tokens.",
+                "id": "a",
+                "label": "Envia 20 dólares uma única vez ao armazém"
+              },
+              {
+                "correct": false,
+                "feedback": "A frase de recuperação não muda com uma permissão.",
+                "id": "e",
+                "label": "Troca a frase de recuperação da carteira"
+              },
+              {
+                "correct": false,
+                "feedback": "O certificado não precisa de acesso ao saldo. Esse é o sinal de golpe.",
+                "id": "b",
+                "label": "Mostra o certificado sem custo para a Lia"
+              }
+            ],
+            "prompt": "A página pede para permitir que um endereço acesse até 20 dólares digitais. O que essa permissão faz?"
+          },
+          {
+            "explanation": "Revogar cancela a permissão para movimentações futuras. Um envio executado não se desfaz.",
+            "id": "q3",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "A revogação não desfaz o que já foi executado.",
+                "id": "a",
+                "label": "É desfeito, e o saldo volta"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Revogar cancela a permissão para movimentações futuras.",
+                "id": "b",
+                "label": "Nada: revogar vale para o futuro"
+              },
+              {
+                "correct": false,
+                "feedback": "Validadores não estornam transferências.",
+                "id": "d",
+                "label": "O validador estorna metade"
+              },
+              {
+                "correct": false,
+                "feedback": "A taxa também já foi paga e não volta.",
+                "id": "c",
+                "label": "A rede devolve só a taxa em SOL"
+              },
+              {
+                "correct": false,
+                "feedback": "Épocas tratam do saldo de stake. Um envio executado já está concluído.",
+                "id": "e",
+                "label": "Fica pendente até a próxima época"
+              }
+            ],
+            "prompt": "A Lia revoga uma permissão depois de um envio já executado. O que acontece com o envio?"
+          },
+          {
+            "explanation": "O endereço público pode ser compartilhado para receber. A chave privada e a frase de recuperação, nunca.",
+            "id": "q4",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Para receber, ninguém precisa de permissão sobre o seu saldo.",
+                "id": "c",
+                "label": "Uma permissão de acesso"
+              },
+              {
+                "correct": false,
+                "feedback": "A senha protege o aplicativo e não serve para receber.",
+                "id": "e",
+                "label": "A senha do aplicativo"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Ele serve para receber, como uma chave Pix.",
+                "id": "d",
+                "label": "O endereço público"
+              },
+              {
+                "correct": false,
+                "feedback": "A frase restaura as chaves. Ela é só sua.",
+                "id": "b",
+                "label": "A frase de recuperação"
+              },
+              {
+                "correct": false,
+                "feedback": "A chave privada assina. Nunca a compartilhe.",
+                "id": "a",
+                "label": "A chave privada"
+              }
+            ],
+            "prompt": "O fornecedor precisa devolver um valor pago a mais. O que a Lia pode compartilhar com ele?"
+          },
+          {
+            "explanation": "Um endereço novo é confirmado com o fornecedor pelo canal que a Lia já usa, antes de assinar.",
+            "id": "q5",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Logotipo pode ser copiado. Ele não prova quem enviou.",
+                "id": "a",
+                "label": "Pagar no endereço novo, porque o e-mail tem logotipo"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Antes de assinar, ela confirma a mudança pelo canal conhecido.",
+                "id": "e",
+                "label": "Confirmar com o fornecedor pelo canal que já usa"
+              },
+              {
+                "correct": false,
+                "feedback": "Validadores não sabem qual endereço é do fornecedor.",
+                "id": "d",
+                "label": "Pedir a um validador que confirme o endereço"
+              },
+              {
+                "correct": false,
+                "feedback": "A tela pode abreviar, mas a Lia confere o endereço completo.",
+                "id": "b",
+                "label": "Conferir só os primeiros caracteres do endereço"
+              },
+              {
+                "correct": false,
+                "feedback": "Metade num endereço falso também se perde.",
+                "id": "c",
+                "label": "Pagar metade em cada endereço para testar"
+              }
+            ],
+            "prompt": "Um e-mail do fornecedor traz um endereço novo para o pagamento. O que a Lia deve fazer?"
+          }
+        ]
+      }
+    ],
+    "skills": [
+      "keypairs-wallets",
+      "signers"
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "seguranca-e-participacao-responsavel"
+    },
+    "title": "Segurança e participação responsável"
+  },
+  {
+    "_id": "lesson-iwb-tokenizacao",
+    "_type": "lesson",
+    "blocks": [
+      {
+        "_key": "header",
+        "_type": "prose",
+        "src": "# Tokenização de ativos do mundo real\n"
+      },
+      {
+        "_key": "video",
+        "_type": "video",
+        "url": "https://www.youtube.com/watch?v=jDYl41KC8bs"
+      },
+      {
+        "_key": "content",
+        "_type": "prose",
+        "src": "![Cartão da aula: Tokenização de ativos do mundo real. O token representa um direito. 100 tokens, 90 sacas: e agora? Emissor, custodiante e auditor. Liquidez e risco regulatório.](https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/200855c763105539f9098bf27a5c960f64522775fa7dbe2b2c56042f490ccd82.webp)\n\nO professor parte de um caminhão que descarrega 100 sacas de café no armazém 7 para explicar o que é tokenizar um ativo e quais riscos vêm junto.\n\n## O token e a saca\n\nA Lia quer comprar uma saca e retirá-la na semana seguinte. No exemplo, o contrato diz que cada token dá ao titular o direito de retirar uma saca de café, dentro do prazo e das condições combinadas. O token é um registro digital na blockchain, e a saca continua no armazém. Tokenizar é usar um token para representar um direito sobre um ativo, aqui a saca de café.\n\nO mesmo vale para outros casos da cidade:\n\n- **Receita de aluguéis:** um token dá direito a uma parte da receita dos aluguéis do edifício, na proporção prevista em contrato.\n- **Recebível:** uma empresa termina um serviço e tem uma fatura para receber no mês seguinte. Um token pode representar um direito sobre parte desse recebível.\n- **Commodity:** o café é um produto negociado segundo padrões, como peso e qualidade.\n\nA pergunta é sempre a mesma: que direito eu tenho de receber? A resposta está no contrato.\n\n## Faltou saca?\n\nNa contagem, o registro mostra 100 tokens emitidos, mas o galpão tem só 90 sacas. A contagem física revelou uma diferença entre o registro digital e o mundo físico. Três papéis entram em cena:\n\n- **Emissor:** a empresa que cria os tokens e define as condições.\n- **Custodiante:** quem guarda as sacas.\n- **Auditor:** quem examina documentos e compara os registros com o estoque.\n\nSe faltar a saca, a Lia consulta o contrato. Ali está quem tem a obrigação de entregar e como ela pode garantir o seu direito. A chance de uma parte não cumprir o combinado é o risco de contraparte.\n\n## Vender o token\n\nA Bia decide vender o token em vez de retirar a saca. Mesmo que a transferência seja permitida, ela precisa de alguém disposto a comprar. Com poucos interessados, a venda pode demorar ou exigir um preço menor. Liquidez é a facilidade de vender rápido sem reduzir muito o preço.\n\n## Conformidade e regulação\n\nEm alguns projetos, o comprador precisa se identificar e atender a critérios antes de receber o token. Conferir se a operação segue as regras aplicáveis é a conformidade. Se essas regras mudarem, a operação pode ser afetada: é o risco regulatório. No Brasil, o tema envolve a Comissão de Valores Mobiliários (CVM).\n\n> **Nota editorial (7 de dezembro de 2026).** No vídeo, o professor diz que esses títulos são \"os investimentos que dão mais lucratividade\". Tokenizar um ativo não muda o retorno nem o risco dele: os dois dependem do ativo, do contrato e de quem cumpre o combinado. Esta aula não é recomendação de investimento.\n"
+      },
+      {
+        "_key": "quiz",
+        "_type": "quiz",
+        "questions": [
+          {
+            "explanation": "O token representa o direito de retirar uma saca, nas condições do contrato. A saca fica no armazém.",
+            "id": "q1",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O frete não entra no token. O token representa o direito sobre a saca.",
+                "id": "e",
+                "label": "O recibo do frete do caminhão de café"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Dentro do prazo e das condições combinadas.",
+                "id": "d",
+                "label": "O direito de retirar uma saca, pelo contrato"
+              },
+              {
+                "correct": false,
+                "feedback": "A padaria é da Lia. O token trata da saca de café.",
+                "id": "c",
+                "label": "Um desconto na padaria do edifício"
+              },
+              {
+                "correct": false,
+                "feedback": "A saca continua no armazém. O token é um registro digital.",
+                "id": "a",
+                "label": "A própria saca, que passa a ficar na rede"
+              },
+              {
+                "correct": false,
+                "feedback": "O token não é participação na empresa. Ele representa o direito previsto no contrato.",
+                "id": "b",
+                "label": "Uma ação da empresa dona do armazém"
+              }
+            ],
+            "prompt": "No exemplo do armazém, o que o token da Lia representa?"
+          },
+          {
+            "explanation": "O emissor cria os tokens, o custodiante guarda as sacas e o auditor compara registros e estoque.",
+            "id": "q2",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O comprador tem o direito, mas não faz a auditoria.",
+                "id": "d",
+                "label": "O comprador"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Ele compara os registros com o estoque físico.",
+                "id": "c",
+                "label": "O auditor"
+              },
+              {
+                "correct": false,
+                "feedback": "O oráculo leva dados para a blockchain. Não conta sacas.",
+                "id": "e",
+                "label": "O oráculo"
+              },
+              {
+                "correct": false,
+                "feedback": "O custodiante guarda as sacas. Quem compara é outro papel.",
+                "id": "b",
+                "label": "O custodiante"
+              },
+              {
+                "correct": false,
+                "feedback": "Validadores conferem transações na rede, não sacas no galpão.",
+                "id": "a",
+                "label": "O validador"
+              }
+            ],
+            "prompt": "O registro mostra 100 tokens, mas o galpão tem 90 sacas. Quem examina documentos e compara os registros com o estoque?"
+          },
+          {
+            "explanation": "Risco de contraparte é a chance de uma parte deixar de cumprir o combinado.",
+            "id": "q3",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": true,
+                "feedback": "Isso. Por exemplo, quem devia entregar a saca e não entrega.",
+                "id": "d",
+                "label": "Uma das partes não cumprir o combinado"
+              },
+              {
+                "correct": false,
+                "feedback": "Isso é o risco regulatório.",
+                "id": "c",
+                "label": "As regras aplicáveis mudarem"
+              },
+              {
+                "correct": false,
+                "feedback": "Isso é variação de preço. O risco de contraparte é sobre quem deve cumprir o contrato.",
+                "id": "a",
+                "label": "O preço da saca de café subir de repente"
+              },
+              {
+                "correct": false,
+                "feedback": "A taxa da rede é um custo da operação, não um risco de descumprimento.",
+                "id": "e",
+                "label": "A taxa cobrada pela rede subir"
+              },
+              {
+                "correct": false,
+                "feedback": "Isso é falta de liquidez.",
+                "id": "b",
+                "label": "Demorar a achar um comprador"
+              }
+            ],
+            "prompt": "O que é o risco de contraparte?"
+          },
+          {
+            "explanation": "Liquidez é a facilidade de vender em pouco tempo sem reduzir muito o preço.",
+            "id": "q4",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "Custódia é quem guarda o ativo. O problema da Bia é achar comprador.",
+                "id": "a",
+                "label": "Custódia"
+              },
+              {
+                "correct": false,
+                "feedback": "Conformidade é seguir as regras aplicáveis.",
+                "id": "b",
+                "label": "Conformidade"
+              },
+              {
+                "correct": false,
+                "feedback": "Commodity é o tipo de produto, como o café.",
+                "id": "c",
+                "label": "Commodity"
+              },
+              {
+                "correct": false,
+                "feedback": "Recebível é um valor a cobrar, como uma fatura.",
+                "id": "d",
+                "label": "Recebível"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. É a facilidade de vender rápido sem baixar muito o preço.",
+                "id": "e",
+                "label": "Liquidez"
+              }
+            ],
+            "prompt": "A Bia quer vender o token, mas há poucos interessados. Que conceito explica a dificuldade?"
+          },
+          {
+            "explanation": "O contrato define o que a Lia pode exigir e de quem.",
+            "id": "q5",
+            "multiSelect": false,
+            "options": [
+              {
+                "correct": false,
+                "feedback": "O registro mostra o token, não quem deve entregar a saca.",
+                "id": "b",
+                "label": "O registro do token na rede"
+              },
+              {
+                "correct": false,
+                "feedback": "A tesouraria controla entradas e saídas, não as obrigações do contrato.",
+                "id": "d",
+                "label": "O relatório da tesouraria"
+              },
+              {
+                "correct": true,
+                "feedback": "Isso. Ali estão as condições de retirada e a responsabilidade de cada parte.",
+                "id": "a",
+                "label": "O contrato da operação"
+              },
+              {
+                "correct": false,
+                "feedback": "A fatura é do fornecedor da padaria. O direito da Lia está no contrato.",
+                "id": "e",
+                "label": "A fatura do fornecedor"
+              },
+              {
+                "correct": false,
+                "feedback": "Licença trata do uso de uma obra, não da entrega de café.",
+                "id": "c",
+                "label": "A licença da obra do mural"
+              }
+            ],
+            "prompt": "A saca que a Lia veio buscar está faltando. Que documento ela deve consultar?"
+          }
+        ]
+      }
+    ],
+    "skills": [
+      "spl-tokens",
+      "brazil-compliance"
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "tokenizacao-de-ativos-do-mundo-real"
+    },
+    "title": "Tokenização de ativos do mundo real"
   },
   {
     "_id": "lesson-iwb-toque-ao-pagamento",
