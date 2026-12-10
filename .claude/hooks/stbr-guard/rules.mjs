@@ -297,14 +297,14 @@ function gitRules(cmd, ctx) {
       if (!c) continue;
       const key = (plain(c) ?? shown(c)).split("=")[0].toLowerCase();
       if (HOOK_KEYS.includes(key)) ctx.deny("R2", "git -c sets core.hooksPath or core.fsmonitor, which runs another program as a git hook.");
-      else if (plain(c) === null && !/^[\w.-]+=/.test(shown(c))) ctx.ask("git -c sets a key built at run time.");
+      else if (plain(c) === null && !/^[\w.-]+=/.test(shown(c))) ctx.refuse("git -c sets a key built at run time.", "Write the key as literal text.");
     }
-  if (g.unreadable || g.sub === null) return ctx.ask("This git command's folder or subcommand is built at run time.");
+  if (g.unreadable || g.sub === null) return ctx.refuse("This git command's folder or subcommand is built at run time.", "Write the folder and the subcommand as literal text: no variable and no $(...), one command per worktree.");
   const { sub, rest } = g;
   if (sub === "config" && ctx.on("R2")) {
     const c = configParse(rest);
     if (c.write) {
-      if (!c.key || plain(c.key) === null) ctx.ask("git config writes a key built at run time.");
+      if (!c.key || plain(c.key) === null) ctx.refuse("git config writes a key built at run time.", "Write the key as literal text.");
       else if (HOOK_KEYS.includes(plain(c.key).toLowerCase())) ctx.deny("R2", "git config sets core.hooksPath or core.fsmonitor, which runs another program as a git hook.");
     }
   }
@@ -375,7 +375,7 @@ function pushRule(rest, cwd, ctx) {
     } else pos.push(rest[k]);
   }
   if (all) return ctx.deny("R3", "This push sends every branch, protected ones included.");
-  if (built) return ctx.ask("A remote or refspec of this push is built at run time.");
+  if (built) return ctx.refuse("A remote or refspec of this push is built at run time.", "Write the remote and the branch as literal text.");
   const specs = pos.slice(1).map(plain);
   if (!specs.length) {
     const b = currentBranch(cwd);
@@ -419,7 +419,7 @@ function pathspecRule(sub, rest, cwd, ctx) {
   let exc = 0;
   for (const s of specs) {
     let v = plain(s);
-    if (v === null) return ctx.ask(`A pathspec of git ${sub} is built at run time.`);
+    if (v === null) return ctx.refuse(`A pathspec of git ${sub} is built at run time.`, "Write each path as literal text.");
     let top = false;
     if (v.startsWith(":")) {
       if (/^:(!|\^|\(([^)]*,)?exclude[,)])/.test(v)) {
@@ -492,7 +492,7 @@ function ghRules(cmd, ctx) {
     else if (!(v ?? "").startsWith("--repo=")) a.push(cmd.args[k]);
   }
   const [s1, s2] = [plain(a[0] ?? litWord("")), plain(a[1] ?? litWord(""))];
-  if (s1 === null || (s1 !== "api" && s2 === null)) return ctx.ask("This gh command is built at run time.");
+  if (s1 === null || (s1 !== "api" && s2 === null)) return ctx.refuse("This gh command is built at run time.", "Write the gh subcommand as literal text.");
   if (s1 === "pr" && s2 === "merge" && ctx.on("R3")) return ctx.deny("R3", "Only the owner merges PRs.");
   if (s1 === "auth" && ctx.on("R6") && (s2 === "token" || (s2 === "status" && has(a, ["-t", "--show-token"])))) return ctx.deny("R6", "This prints the GitHub token.");
   if (s1 === "api" && ctx.on("R3")) apiRule(a.slice(1), ctx);
@@ -516,10 +516,10 @@ function apiRule(args, ctx) {
   }
   if (!apiPath) return;
   const p = plain(apiPath);
-  if (p === null) return ctx.ask("The gh api path is built at run time.");
+  if (p === null) return ctx.refuse("The gh api path is built at run time.", "Write the API path as literal text.");
   if (p === "graphql") {
     if (fields.some((f) => f && MERGE_MUTATION.test(shown(f)))) return ctx.deny("R3", "This GraphQL call merges a PR or moves a branch.");
-    if (fields.some((f) => !f || dyn(f))) ctx.ask("This GraphQL query is built at run time.");
+    if (fields.some((f) => !f || dyn(f))) ctx.refuse("This GraphQL query is built at run time.", "Write each field value as literal text.");
     return;
   }
   const writes = (method ? method.toUpperCase() : fields.length ? "POST" : "GET") !== "GET";
@@ -534,7 +534,7 @@ function cloudflare(cmd, ctx) {
   const pos = operands(cmd.args, CF_VALUE).map(plain);
   const w = words(cmd.args);
   const envW = opt(cmd.args, ["--env", "-e"]);
-  if (envW && plain(envW) === null) return ctx.ask("The wrangler env is built at run time.");
+  if (envW && plain(envW) === null) return ctx.refuse("The wrangler env is built at run time.", "Write the env name as literal text.");
   const env = envW ? plain(envW) : null;
   const [a, b] = pos;
   const testEnv = env === ctx.row.testEnv;
@@ -545,7 +545,7 @@ function cloudflare(cmd, ctx) {
   }
   if (a === "d1" && (b === "execute" || (b === "migrations" && pos[2] === "apply")) && w.includes("--remote")) {
     const db = b === "execute" ? pos[2] : pos[3];
-    if (db === null) return ctx.ask("The D1 database is named at run time.");
+    if (db === null) return ctx.refuse("The D1 database is named at run time.", "Write the database name as literal text.");
     if (!(ctx.row.testDb && db === ctx.row.testDb && testEnv)) ctx.deny("R4", `This runs SQL or migrations on a remote D1 database (${db}) outside the test database and env.`);
   }
   if (a === "r2" && b === "object" && ["put", "delete"].includes(pos[2]) && !w.includes("--local")) ctx.deny("R4", "This writes a remote R2 object: only --local is allowed.");
@@ -560,7 +560,7 @@ function vercel(cmd, ctx) {
     return ctx.deny("R4", "This touches the production Vercel deployment: main deploys on merge.");
   const pos = operands(cmd.args, VERCEL_VALUE);
   const [a, b] = pos.map(plain);
-  if (pos.length && a === null) return ctx.ask("The vercel subcommand is built at run time.");
+  if (pos.length && a === null) return ctx.refuse("The vercel subcommand is built at run time.", "Write the subcommand as literal text.");
   if (["promote", "rollback", "redeploy", "alias", "domains", "dns"].includes(a) || (a === "env" && ["add", "rm", "remove", "pull"].includes(b)))
     ctx.deny("R4", `vercel ${a}${a === "env" ? " " + b : ""} changes production or pulls its secrets: only the owner runs it.`);
 }
@@ -634,7 +634,7 @@ function mainnet(cmd, ctx) {
     if (pos[0] === "program" && PROGRAM_WRITES.includes(pos[1])) {
       const ok = r5 ? c === "local" || r5.programUrlVars.some((v) => c === `$${v}`) : c === "devnet" || c === "local";
       if (!ok) {
-        if (!r5 && (c === "built" || c.startsWith("$"))) return ctx.ask("The cluster of this program write is built at run time.");
+        if (!r5 && (c === "built" || c.startsWith("$"))) return ctx.refuse("The cluster of this program write is built at run time.", "Write --url devnet or a localnet URL as literal text.");
         ctx.deny("R5", `solana program ${pos[1]} needs an explicit ${r5 ? "$" + r5.programUrlVars[0] + " or localnet" : "devnet or localnet"} --url.`);
       }
     }
@@ -665,7 +665,7 @@ function interpreter(cmd, ctx) {
   if (cmd.args.some((a) => plain(a) === "-") || !cmd.args.length) code.push(...cmd.seg.heredocs.map((h) => h.body), ...cmd.seg.herestrings.map(shown));
   const all = code.join("\n");
   if (ctx.on("R6") && ENV_DUMP.test(all)) ctx.deny("R6", "This prints the whole environment, which holds keys.");
-  if (SPAWNS.test(all) && GUARDED.test(all)) ctx.ask("This code starts a guarded program, which the guard can't read.");
+  if (SPAWNS.test(all) && GUARDED.test(all)) ctx.refuse("This code starts a guarded program, which the guard can't read.", "Run the guarded program as its own command.");
   const script = cmd.args.find((a) => /\.(m?[jt]s|cjs|py|sh|rb)$/.test(plain(a) ?? ""));
   if (script) scriptFile(script, cmd, ctx);
 }
