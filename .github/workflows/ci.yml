@@ -412,8 +412,9 @@ jobs:
 
       # One real build under the same runtime flags and with no network: the
       # image must already hold the toolchain and the compiled dependencies.
-      # The artifact must be SBPF v3 (ELF e_flags, bytes 48-51), and the text a
-      # learner sees must carry no line about the build tool itself.
+      # The artifact must be SBPF v3 (ELF e_flags, bytes 48-51), the response must
+      # carry the program's IDL, and the text a learner sees must carry no line
+      # about the build tool itself. The container stays up for the next step.
       - name: Smoke test (no network · /build makes SBPF v3)
         run: |
           docker run -d --name bs-build --network none --read-only --tmpfs /tmp:exec \
@@ -440,7 +441,6 @@ jobs:
           sed '$d' raw.txt > response.json
           echo "POST /build: HTTP $status in $(( $(date +%s) - started ))s"
           docker logs bs-build > server.log 2>&1
-          docker rm -f bs-build >/dev/null
 
           jq -r '.stderr // ""' response.json > build-stderr.txt || true
           echo "--- build output returned to the learner ($(wc -l < build-stderr.txt) lines)"
@@ -450,6 +450,10 @@ jobs:
 
           if [ "$status" != "200" ] || [ "$(jq -r '.success' response.json 2>/dev/null)" != "true" ]; then
             echo "::error::the build did not succeed with no network"
+            exit 1
+          fi
+          if ! jq -e '.idl != null' response.json >/dev/null; then
+            echo "::error::the response has no IDL"
             exit 1
           fi
           jq -r '.binary_b64' response.json | base64 -d > program.so
@@ -463,6 +467,60 @@ jobs:
             echo "::error::the build output names the build tool"
             exit 1
           fi
+
+      # The same program with a function that nests deeper than the IDL step reads
+      # (src/idl/mod.rs, MAX_NESTING_DEPTH). It must build, with no IDL in the
+      # response, and the server must answer the next request.
+      - name: Smoke test (no network · a deep program builds with no IDL)
+        run: |
+          closures=$(printf '|_a:u8,_b:u8|%.0s' $(seq 1 1000))
+          {
+            cat apps/build-server/tests/fixtures/anchor_counter.rs
+            echo "#[test]"
+            echo "fn deep() { let _f = match 0u8 { 0 | _ => ${closures}0u8 }; }"
+          } > deep.rs
+          jq -n --rawfile source deep.rs '{files: [["/src/lib.rs", $source]]}' > request.json
+          docker exec -i bs-build curl -s -m 900 -w '\n%{http_code}' \
+            -X POST -H 'content-type: application/json' -H 'x-api-key: ci-smoke' \
+            --data-binary @- http://127.0.0.1:8080/build < request.json > raw.txt || true
+          status=$(tail -n 1 raw.txt)
+          sed '$d' raw.txt > response.json
+          echo "POST /build: $(wc -c < deep.rs) bytes, HTTP $status"
+          docker logs bs-build 2>&1 | tail -n 20
+          if [ "$status" != "200" ] || ! jq -e '.success and .idl == null' response.json >/dev/null; then
+            jq -r '.stderr // ""' response.json || true
+            echo "::error::the deep program must build and have no IDL"
+            exit 1
+          fi
+          if ! docker exec bs-build curl -sf http://127.0.0.1:8080/health >/dev/null; then
+            echo "::error::/health does not answer after the deep program"
+            exit 1
+          fi
+          docker rm -f bs-build >/dev/null
+
+      # A file of the largest size the IDL step reads must fit in a quarter of the
+      # emitter's stack, for each shape in the test. The margin is the one of the
+      # release build, so this compiles the tests with the image's own compiler.
+      # Then it prints the smallest stack that is enough.
+      - name: IDL stack margin (release build)
+        run: |
+          compiler=$(sed -n 's|^FROM --platform=linux/amd64 \(.*\) AS builder$|\1|p' apps/build-server/Dockerfile)
+          echo "compiler image: ${compiler:?no builder stage in the Dockerfile}"
+          docker run --rm --platform linux/amd64 -v "$PWD/apps/build-server:/src:ro" -w /src \
+            -e CARGO_TARGET_DIR=/tmp/target "$compiler" bash -euo pipefail -c '
+              name=idl::tests::a_full_file_of_any_shape_fits_a_quarter_of_the_emitter_stack
+              stack_test() {
+                cargo test --release --locked --bin academy-build-server -- --exact "$name"
+              }
+              # An exact name that matches no test passes too, so read the count.
+              stack_test | tee /tmp/out.txt
+              grep -q "1 passed" /tmp/out.txt
+              enough=64
+              while [ "$enough" -gt 2 ] && IDL_TEST_STACK_MIB=$((enough - 2)) stack_test >/dev/null 2>&1; do
+                enough=$((enough - 2))
+              done
+              echo "smallest stack that is enough: $enough MiB ($(uname -m), $(rustc --version))"
+            '
 
   # ── Dependency audit ────────────────────────────────────────────────────────
   # Non-blocking for now: the pinned Solana 2.0.x tree carries known transitive

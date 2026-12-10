@@ -4,6 +4,7 @@ mod cleanup;
 mod config;
 mod diagnostics;
 mod error;
+mod idl;
 mod metrics;
 mod middlewares;
 mod rendered;
