@@ -2,6 +2,8 @@
 // The shared STBR guard: a Claude Code PreToolUse hook.
 //   node guard.mjs --repo <name> [--rules r7]
 // Reads one PreToolUse event on stdin and prints a deny or ask decision, or nothing. It never prints "allow".
+// A command the guard cannot read is refused (a deny labelled U) with a hint on how to write it, so no prompt waits for the owner.
+// "ask" is left for a fault of the guard itself: no row for the repo, an unreadable project list, an error.
 // Without --rules it runs R1–R6 (the shared settings.json hook); `--rules r7` runs the main-checkout rule
 // (the settings.local.json hook of the main checkout).
 import path from "node:path";
@@ -12,7 +14,7 @@ import { command, fileTool, mcpTool, rowFor, segment } from "./rules.mjs";
 
 const argv = process.argv.slice(2);
 const argOf = (n) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
-const RANK = { ask: 1, deny: 2 };
+const RANK = { ask: 1, refuse: 2, deny: 3 };
 let decision = null;
 const decide = (kind, reason) => {
   if (!decision || RANK[kind] > RANK[decision.kind]) decision = { kind, reason };
@@ -47,6 +49,7 @@ async function main() {
     refs: () => refs,
     deny: (rule, reason) => decide("deny", `[stbr-guard ${rule}] ${reason}`),
     ask: (reason) => decide("ask", `[stbr-guard] ${reason}`),
+    refuse: (reason, hint) => decide("refuse", `[stbr-guard U] ${reason} ${hint}`),
     rules: { segment, command },
   };
   const tool = event.tool_name;
@@ -68,5 +71,5 @@ if (process.env.STBR_GUARD_TIMING) {
 }
 if (decision)
   process.stdout.write(
-    JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision.kind, permissionDecisionReason: decision.reason } }),
+    JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision.kind === "refuse" ? "deny" : decision.kind, permissionDecisionReason: decision.reason } }),
   );

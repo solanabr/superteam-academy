@@ -84,13 +84,13 @@ function skipOpts(args, withValue = [], stopAt = null) {
 }
 
 export function walk(src, ctx, st, depth = 0) {
-  if (depth > MAX_DEPTH) return ctx.ask("The command nests shells too deeply to read.");
+  if (depth > MAX_DEPTH) return ctx.refuse("The command nests shells too deeply to read.", "Run the inner command directly.");
   let items;
   try {
     items = lex(src);
   } catch (e) {
     if (!(e instanceof Unreadable)) throw e;
-    if (namesGuarded(src)) ctx.ask(`The guard can't read this line (${e.message}), and it names a guarded program.`);
+    if (namesGuarded(src)) ctx.refuse(`The guard can't read this line (${e.message}), and it names a guarded program.`, "Write it as one plain command; for a commit or PR text, use -m with plain double quotes, or a file with -F or --body-file.");
     return;
   }
   const saved = [];
@@ -131,7 +131,7 @@ function run(words, env, seg, ctx, st, depth, xargs) {
   for (let guard = 0; guard < 12 && words.length; guard++) {
     const v = plain(words[0]);
     if (v === null) {
-      ctx.ask(`The program ${shown(words[0])} is built at run time, so the guard can't read what runs.`);
+      ctx.refuse(`The program ${shown(words[0])} is built at run time, so the guard can't read what runs.`, "Write the program's name as literal text.");
       return;
     }
     const name = base(v);
@@ -175,7 +175,7 @@ function run(words, env, seg, ctx, st, depth, xargs) {
       const rest = args.slice(k);
       if (cflag) {
         const s = rest.length ? plain(rest[0]) : null;
-        if (s === null) return ctx.ask("A shell runs a string built at run time, so the guard can't read it.");
+        if (s === null) return ctx.refuse("A shell runs a string built at run time, so the guard can't read it.", "Run the command directly, or write its full text inside the quotes.");
         return walk(s, ctx, { cwd: st.cwd, vars: new Map(st.vars) }, depth + 1);
       }
       if (!rest.length || plain(rest[0]) === "-") return fedShell(seg, ctx, st, depth);
@@ -183,30 +183,30 @@ function run(words, env, seg, ctx, st, depth, xargs) {
       words = innerOf(rest.slice(1));
     } else if (name === "eval") {
       const texts = args.map(plain);
-      if (texts.includes(null)) return ctx.ask("eval runs a string built at run time, so the guard can't read it.");
+      if (texts.includes(null)) return ctx.refuse("eval runs a string built at run time, so the guard can't read it.", "Write the command itself, without eval.");
       return walk(texts.join(" "), ctx, { cwd: st.cwd, vars: new Map(st.vars) }, depth + 1);
     } else if (["npx", "pnpx", "bunx"].includes(name) || (["pnpm", "yarn", "npm"].includes(name) && ["dlx", "exec", "x"].includes(plain(skipOpts(args, PM_VALUE)[0] ?? { parts: [] }) ?? ""))) {
       let rest = ["npx", "pnpx", "bunx"].includes(name) ? args : skipOpts(args, PM_VALUE).slice(1);
       const ci = rest.findIndex((a) => plain(a) === "-c" || plain(a) === "--call");
       if (ci >= 0 && ci < rest.length - 1) {
         const s = plain(rest[ci + 1]);
-        if (s === null) return ctx.ask("A package runner runs a string built at run time.");
+        if (s === null) return ctx.refuse("A package runner runs a string built at run time.", "Write the command's full text after -c.");
         return walk(s, ctx, { cwd: st.cwd, vars: new Map(st.vars) }, depth + 1);
       }
       rest = skipOpts(rest, ["-p", "--package"]);
       if (!rest.length) return;
       const pkg = plain(rest[0]);
-      if (pkg === null) return ctx.ask("A package runner runs a package named at run time.");
+      if (pkg === null) return ctx.refuse("A package runner runs a package named at run time.", "Write the package name as literal text.");
       words = [{ parts: [{ t: "lit", v: pkgBin(pkg), q: true }] }, ...rest.slice(1)];
     } else if (["pnpm", "npm", "yarn", "bun"].includes(name)) {
       const rest = skipOpts(args, PM_VALUE);
       const sub = rest.length ? plain(rest[0]) : "";
-      if (sub === null) return ctx.ask("A package script is named at run time.");
+      if (sub === null) return ctx.refuse("A package script is named at run time.", "Write the script name as literal text.");
       if (sub === "run" || sub === "run-script") {
         const script = skipOpts(rest.slice(1), PM_VALUE)[0];
         if (!script) return;
         const sv = plain(script);
-        if (sv === null) return ctx.ask("A package script is named at run time.");
+        if (sv === null) return ctx.refuse("A package script is named at run time.", "Write the script name as literal text.");
         return ctx.rules.command({ name: "pkgscript", pm: name, script: sv, word: words[0], args: skipOpts(rest.slice(1), PM_VALUE).slice(1), env, seg, st, xargs }, ctx);
       }
       if (BINS.has(sub)) {
@@ -263,9 +263,9 @@ function fedShell(seg, ctx, st, depth) {
   for (const h of seg.heredocs) walk(h.body, ctx, { cwd: st.cwd, vars: new Map(st.vars) }, depth + 1);
   for (const w of seg.herestrings) {
     const s = plain(w);
-    if (s === null) ctx.ask("A shell reads a string built at run time.");
+    if (s === null) ctx.refuse("A shell reads a string built at run time.", "Run the commands directly, or write them as literal text.");
     else walk(s, ctx, { cwd: st.cwd, vars: new Map(st.vars) }, depth + 1);
   }
-  if (seg.piped && !seg.heredocs.length && !seg.herestrings.length && namesGuarded(ctx.line)) ctx.ask("A shell reads its commands from a pipe, and the line names a guarded program.");
+  if (seg.piped && !seg.heredocs.length && !seg.herestrings.length && namesGuarded(ctx.line)) ctx.refuse("A shell reads its commands from a pipe, and the line names a guarded program.", "Run the guarded program as its own command, not through a piped shell.");
 }
 export { dyn, plain, shown };
