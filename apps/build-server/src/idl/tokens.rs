@@ -1,17 +1,25 @@
-//! The checks on the tokens of each source file that run before the parser.
+//! The checks on each source file that run before the parser.
 //!
 //! syn parses by recursion and has no depth limit, and a stack overflow stops the whole
-//! server process, not only the thread. `scan` measures how deep syn, anchor-syn and the
-//! emitter can recurse on the tokens, without recursion of its own, and `read` refuses
-//! input deeper than `MAX_NESTING_DEPTH`. proc-macro2 tokenizes and drops token trees
-//! without recursion.
+//! server process, not only the thread. Two checks bound that recursion:
+//! - `MAX_SOURCE_BYTES`. Each level of recursion takes at least one byte of source, so
+//!   the size of a file bounds its depth, whatever the file holds.
+//! - `MAX_NESTING_DEPTH`. `scan` measures how deep syn, anchor-syn and the emitter can
+//!   recurse on the tokens, without recursion of its own, and `read` refuses deeper
+//!   input. proc-macro2 tokenizes and drops token trees without recursion.
 
-use super::{MAX_IDENT_BYTES, MAX_NESTING_DEPTH};
+use super::{MAX_IDENT_BYTES, MAX_NESTING_DEPTH, MAX_SOURCE_BYTES};
 use anyhow::{anyhow, bail, Result};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 
 /// The tokens of `source`, or the reason the IDL step refuses it.
 pub fn read(source: &str) -> Result<TokenStream> {
+    if source.len() > MAX_SOURCE_BYTES {
+        bail!(
+            "a source of {} bytes is over the limit of {MAX_SOURCE_BYTES}",
+            source.len()
+        );
+    }
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
     if let Some(rest) = text.strip_prefix("#!") {
         if !rest.trim_start().starts_with('[') {
@@ -67,8 +75,8 @@ struct Level {
     run: usize,
     /// `<` minus `>` since the run started.
     angle: usize,
-    /// `|` since the run started.
-    pipes: usize,
+    /// The run has a `|`.
+    pipe: bool,
 }
 
 impl Level {
@@ -79,8 +87,15 @@ impl Level {
             base,
             run: 0,
             angle: 0,
-            pipes: 0,
+            pipe: false,
         }
+    }
+
+    /// Ends the run: the parser is back at the level of the group.
+    fn end_run(&mut self) {
+        self.run = 0;
+        self.angle = 0;
+        self.pipe = false;
     }
 }
 
@@ -90,10 +105,26 @@ impl Level {
 /// deeper for each token with no bracket: `- - - x`, `a.b.c`, `a + b + c`, `A<B<C>>`,
 /// `|| || x`, `if a {} else if b {}`. So the depth of a token is the depth of the
 /// bracket group around it plus the number of tokens before it in its run, itself
-/// included. A run ends at `;`, at a `,` outside `<..>` and closure parameters, and
-/// after a `{..}` group when the next token starts a new item or statement (a name
-/// other than `else` and `as`, or `#`). A `<` that is a comparison only makes runs
-/// longer, so the count stays an upper bound.
+/// included. A run starts at the start of a group.
+///
+/// The count is an upper bound because a run ends only at a token where the parser is
+/// back at the level of the group, and nothing earlier in the run can change that
+/// (checked in syn 2.0.115 and anchor-syn 1.1.2):
+/// - `;`. The parser reads it only between items, statements and the two parts of an
+///   array.
+/// - `=>`. The parser reads it only in `Arm::parse`, after the pattern and the guard of
+///   a match arm, where it is at the arms of the match's group. `->` is not `=>`.
+/// - `,` outside `<..>`, in a run with no `|`. Inside a group the parser reads a `,`
+///   between the elements of a list, match arms and where clauses, which is at the
+///   level of the group, and in `<..>` and closure parameters, which is not. A `|` can
+///   open closure parameters, so after a `|` a `,` ends no run.
+/// - a `{..}` group outside `<..>`, in a run with no `|`, when the next token starts an
+///   item or a statement: `#`, or a name that does not go on with what the group ends.
+///   `starts_new_run` lists the names that do.
+///
+/// `angle` is never less than the number of `<..>` the parser is in: each `<` counts,
+/// and inside `<..>` the parser reads no `>` but the one that closes it and the one in
+/// `->`. A `<` or `>` that compares two values only makes runs longer.
 pub fn scan(tokens: &TokenStream) -> Scan {
     let mut out = Scan {
         depth: 0,
@@ -116,20 +147,15 @@ pub fn scan(tokens: &TokenStream) -> Scan {
         let mut inner = None;
         match &tree {
             TokenTree::Punct(p) => match p.as_char() {
-                ';' => {
-                    level.run = 0;
-                    level.angle = 0;
-                    level.pipes = 0;
-                }
-                ',' if level.angle == 0 && level.pipes % 2 == 0 => {
-                    level.run = 0;
-                    level.pipes = 0;
-                }
+                ';' => level.end_run(),
+                ',' if level.angle == 0 && !level.pipe => level.end_run(),
                 '<' => level.angle += 1,
-                '>' if !follows_arrow_start(&level.trees, at) => {
-                    level.angle = level.angle.saturating_sub(1);
-                }
-                '|' => level.pipes += 1,
+                '>' => match arrow_start(&level.trees, at) {
+                    Some('=') => level.end_run(),
+                    Some(_) => {}
+                    None => level.angle = level.angle.saturating_sub(1),
+                },
+                '|' => level.pipe = true,
                 _ => {}
             },
             TokenTree::Group(g) => {
@@ -138,10 +164,10 @@ pub fn scan(tokens: &TokenStream) -> Scan {
                 }
                 if g.delimiter() == Delimiter::Brace
                     && level.angle == 0
-                    && level.pipes % 2 == 0
+                    && !level.pipe
                     && starts_new_run(level.trees.get(at + 1))
                 {
-                    level.run = 0;
+                    level.end_run();
                 }
                 inner = Some(Level::new(g.stream(), depth));
             }
@@ -161,20 +187,24 @@ pub fn scan(tokens: &TokenStream) -> Scan {
     out
 }
 
-/// The `>` at `at` closes `->` or `=>`.
-fn follows_arrow_start(trees: &[TokenTree], at: usize) -> bool {
-    at.checked_sub(1)
-        .and_then(|before| trees.get(before))
-        .is_some_and(|t| {
-            matches!(t, TokenTree::Punct(p)
-                if matches!(p.as_char(), '-' | '=') && p.spacing() == Spacing::Joint)
-        })
+/// The `-` of `->` or the `=` of `=>`, when the `>` at `at` ends one of them.
+fn arrow_start(trees: &[TokenTree], at: usize) -> Option<char> {
+    match trees.get(at.checked_sub(1)?)? {
+        TokenTree::Punct(p) if p.spacing() == Spacing::Joint => {
+            Some(p.as_char()).filter(|c| matches!(c, '-' | '='))
+        }
+        _ => None,
+    }
 }
 
 /// The token after a `{..}` group starts a new item or statement.
+///
+/// Four names can go on with an expression, a type or a pattern that ends in the group:
+/// `else` (`if a {} else`, `let A = b {} else`), `as` (`S {} as T`), `in`
+/// (`for S {} in`) and `where` (a type that ends in a macro, `m! {} where`).
 fn starts_new_run(next: Option<&TokenTree>) -> bool {
     match next {
-        Some(TokenTree::Ident(i)) => i != "else" && i != "as",
+        Some(TokenTree::Ident(i)) => !["else", "as", "in", "where"].iter().any(|name| i == name),
         Some(TokenTree::Punct(p)) => p.as_char() == '#',
         _ => false,
     }
