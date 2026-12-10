@@ -13,6 +13,8 @@
  *                     backend's ["minter", old] role.
  *   register-minter   register_minter with explicit caps (backend by default);
  *                     neither cap can be 0.
+ *   update-minter     update_minter: replace both caps of an existing role
+ *                     (backend by default); neither cap can be 0.
  *   set-paused        update_config(paused): the minting kill switch.
  *
  * Every write is a dry run unless `--yes` is passed. Each one checks the signer
@@ -49,6 +51,7 @@ import {
   buildInitializeIx,
   buildRegisterMinterIx,
   buildUpdateConfigIx,
+  buildUpdateMinterIx,
   configPda,
   decodeConfig,
   decodeMinterRole,
@@ -82,7 +85,9 @@ Commands:
   status
   initialize        [--xp-mint-keypair <path>]
   rotate-backend    [--backend <pubkey>]          (default: BACKEND_SIGNER_SECRET's pubkey)
-  register-minter   --max-total-xp <n> [--minter <pubkey>] [--label backend] [--max-xp-per-call 100]
+  register-minter   --max-total-xp <n> [--minter <pubkey>] [--label backend] [--max-xp-per-call 1000]
+                    (neither cap can be 0)
+  update-minter     --max-xp-per-call <n> --max-total-xp <n> [--minter <pubkey>]
                     (neither cap can be 0)
   set-paused        --paused true|false
 
@@ -444,6 +449,47 @@ async function cmdRegisterMinter(ctx: Ctx): Promise<void> {
   console.log("Verified: minter role active with the requested caps.");
 }
 
+async function cmdUpdateMinter(ctx: Ctx): Promise<void> {
+  const signer = signerFrom(ctx.flags);
+  const config = await requireConfig(ctx);
+  requireAuthority(config, signer);
+
+  const minterFlag = flagValue(ctx.flags, "minter");
+  const minter =
+    minterFlag !== undefined
+      ? parsePubkey(minterFlag, "--minter")
+      : config.backendSigner;
+  // Both caps are required: a default could lower a live cap by accident.
+  const maxXpPerCall = parseU64(ctx.flags, "max-xp-per-call");
+  const maxTotalXp = parseU64(ctx.flags, "max-total-xp");
+
+  const rolePda = minterRolePda(minter, ctx.programId);
+  const before = await ctx.connection.getAccountInfo(rolePda);
+  if (!before) {
+    fail(`No minter role for ${minter.toBase58()} (${rolePda.toBase58()})`);
+  }
+  const current = decodeMinterRole(before.data);
+  console.log(`minter ${minter.toBase58()} label=${current.label}`);
+  console.log(
+    `max_xp_per_call ${current.maxXpPerCall} -> ${maxXpPerCall}, ` +
+      `max_total_xp ${current.maxTotalXp} -> ${maxTotalXp} (minted ${current.totalXpMinted})`
+  );
+  const ix = buildUpdateMinterIx(ctx.programId, signer.publicKey, {
+    minter,
+    maxXpPerCall,
+    maxTotalXp,
+  });
+  if (!(await sendOrDryRun(ctx, "update_minter", [ix], [signer]))) return;
+
+  const after = await ctx.connection.getAccountInfo(rolePda);
+  if (!after) fail("the minter role is gone after the update");
+  const r = decodeMinterRole(after.data);
+  if (r.maxXpPerCall !== maxXpPerCall || r.maxTotalXp !== maxTotalXp) {
+    fail("the minter role read back does not match the requested caps");
+  }
+  console.log("Verified: minter role carries the requested caps.");
+}
+
 async function cmdSetPaused(ctx: Ctx): Promise<void> {
   const signer = signerFrom(ctx.flags);
   const paused = parseBool(ctx.flags, "paused");
@@ -467,6 +513,7 @@ const COMMANDS: Record<string, (ctx: Ctx) => Promise<void>> = {
   initialize: cmdInitialize,
   "rotate-backend": cmdRotateBackend,
   "register-minter": cmdRegisterMinter,
+  "update-minter": cmdUpdateMinter,
   "set-paused": cmdSetPaused,
 };
 

@@ -35,8 +35,12 @@ export const GENESIS_HASH = {
 
 export type Cluster = keyof typeof GENESIS_HASH;
 
-/** `max_xp_per_call` for the backend minter; mirrors MAX_QUEST_MINT_XP in apps/web/src/lib/solana/onchain-queue.ts. */
-export const DEFAULT_BACKEND_MAX_XP_PER_CALL = 100n;
+/**
+ * `max_xp_per_call` for the backend minter. `award_achievement` applies it to
+ * achievement rewards, which reach 1,000 XP; quest mints stay below it
+ * (MAX_QUEST_MINT_XP in apps/web/src/lib/solana/onchain-queue.ts).
+ */
+export const DEFAULT_BACKEND_MAX_XP_PER_CALL = 1000n;
 export const MAX_LABEL_LEN = 32;
 
 export class UsageError extends Error {
@@ -384,6 +388,46 @@ export interface RegisterMinterParams {
   maxXpPerCall: bigint;
   /** Lifetime cap; the program refuses 0 (6039). */
   maxTotalXp: bigint;
+}
+
+export interface UpdateMinterParams {
+  minter: PublicKey;
+  /** Per-call cap; the program refuses 0 (6039). */
+  maxXpPerCall: bigint;
+  /** Lifetime cap; the program refuses 0 (6039). */
+  maxTotalXp: bigint;
+}
+
+/** `update_minter`, signed by the authority: replaces both caps. */
+export function buildUpdateMinterIx(
+  programId: PublicKey,
+  authority: PublicKey,
+  params: UpdateMinterParams
+): TransactionInstruction {
+  if (params.maxXpPerCall === 0n) {
+    throw new UsageError("--max-xp-per-call must be greater than 0");
+  }
+  if (params.maxTotalXp === 0n) {
+    throw new UsageError("--max-total-xp must be greater than 0");
+  }
+  return new TransactionInstruction({
+    programId,
+    keys: [
+      { pubkey: configPda(programId), isSigner: false, isWritable: false },
+      {
+        pubkey: minterRolePda(params.minter, programId),
+        isSigner: false,
+        isWritable: true,
+      },
+      { pubkey: authority, isSigner: true, isWritable: false },
+    ],
+    data: coder.instruction.encode("update_minter", {
+      params: {
+        max_xp_per_call: new BN(params.maxXpPerCall.toString()),
+        max_total_xp: new BN(params.maxTotalXp.toString()),
+      },
+    }),
+  });
 }
 
 /** `register_minter`, paid by the authority. */
