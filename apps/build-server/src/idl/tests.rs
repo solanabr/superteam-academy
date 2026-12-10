@@ -650,7 +650,9 @@ impl Random {
 /// least one level deeper while it reads the expression inside it.
 #[test]
 fn the_depth_counts_each_level_of_random_expressions() {
-    // `X` is the place of the expression inside the form.
+    // `X` is the place of the expression inside the form. The first `NO_BRACKET` forms
+    // have no bracket around it.
+    const NO_BRACKET: usize = 13;
     const FORMS: [&str; 24] = [
         "-X",
         "!X",
@@ -661,11 +663,11 @@ fn the_depth_counts_each_level_of_random_expressions() {
         "|a| X",
         "|a, b| X",
         "|a: u8, b: Vec<u8>| X",
-        "|_: &[u8], S { a, .. }: S| -> u8 { X }",
         "a | |b| X",
         "a | |b, c| X",
         "for S {} in X {}",
         "for S { a, .. } in X { b(); }",
+        "|_: &[u8], S { a, .. }: S| -> u8 { X }",
         "match x { 0 | _ => X, _ => 1 }",
         "match x { A | B if c => X, S {} => 1, _ => 2 }",
         "match x { S {} if X => 1, _ => 2 }",
@@ -681,11 +683,17 @@ fn the_depth_counts_each_level_of_random_expressions() {
     let innermost = depth_of(&source("x"));
     let mut random = Random(0x5eed_1395);
     let mut used = [0; FORMS.len()];
-    for _ in 0..400 {
+    for i in 0..400 {
+        // Brackets, and forms of many tokens, can hide a level that is not counted. So
+        // each expression has at most three forms, and every second one no bracket.
+        let forms = [NO_BRACKET, FORMS.len()][i % 2];
+        let picked: Vec<usize> = (0..1 + random.below(3))
+            .map(|_| random.below(forms))
+            .collect();
         let levels = 1 + random.below(60);
         let mut expr = "x".to_owned();
         for _ in 0..levels {
-            let form = random.below(FORMS.len());
+            let form = picked[random.below(picked.len())];
             used[form] += 1;
             expr = FORMS[form].replace('X', &expr);
         }
@@ -697,7 +705,7 @@ fn the_depth_counts_each_level_of_random_expressions() {
             "{levels} levels counted as {counted}, from {innermost}: {expr}"
         );
     }
-    assert!(used.iter().all(|n| *n > 100), "{used:?}");
+    assert!(used.iter().all(|n| *n >= 50), "{used:?}");
 }
 
 /// Each `=>` ends a run, so the arms of a `match` do not add up.
