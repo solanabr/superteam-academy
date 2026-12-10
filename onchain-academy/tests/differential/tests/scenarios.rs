@@ -1,6 +1,7 @@
 //! Gate 2 — pinocchio integration scenarios (LiteSVM). Every test drives the
-//! pinocchio `.so` and asserts the expected result / error code. Covers all 18
-//! instructions, happy paths and error paths, incl. the kill-switch sweep,
+//! pinocchio `.so` and asserts the expected result / error code. Covers 18
+//! instructions, happy paths and error paths (`authority_handoff.rs` covers
+//! propose_authority and accept_authority), incl. the kill-switch sweep,
 //! prerequisite enrollment, the 24h cooldown warp, hostile token accounts,
 //! and the legacy 192-byte close_course migration path. (Originally a dual-VM
 //! differential suite vs the Anchor oracle, which has been retired.)
@@ -71,7 +72,8 @@ fn config_rotate_and_pause() {
     let ix = ixs::update_config(&authority.pubkey(), None, Some(false), None, None);
     ctx.h.run_ok("unpause", &[ix], &authority, &[]);
 
-    // Zero new_authority rejected (6000), non-authority rejected (6000).
+    // Any new_authority is refused (6038): the authority changes only through
+    // propose_authority + accept_authority. Non-authority rejected (6000).
     let ix = ixs::update_config(
         &authority.pubkey(),
         None,
@@ -80,7 +82,7 @@ fn config_rotate_and_pause() {
         None,
     );
     ctx.h
-        .run_expect_custom("zero authority", &[ix], &authority, &[], 6000);
+        .run_expect_custom("zero authority", &[ix], &authority, &[], 6038);
 
     let mallory = Keypair::new();
     ctx.h.airdrop(&mallory.pubkey(), SOL);
