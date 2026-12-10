@@ -38,8 +38,9 @@ subtle = "2"
 parking_lot = "0.12"
 
 # IDL: reads the submitted lib.rs with Anchor's own parser. anchor-syn stays on
-# the anchor-lang version in programs/Cargo.lock, with the same features
-# (a test checks the two lock files).
+# the anchor-lang version in programs/Cargo.lock, with the same features. A test
+# compares the versions in the two Cargo.lock files and the features in the two
+# Cargo.toml files.
 anchor-syn = { version = "=1.1.2", features = ["init-if-needed"] }
 anchor-lang-idl-spec = "=0.1.0"
 bs58 = "0.5"

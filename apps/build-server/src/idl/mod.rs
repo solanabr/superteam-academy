@@ -70,8 +70,8 @@
 //!   `#[program]`, or no `declare_id!` in the crate root;
 //! - an IDL past one of the output bounds: `MAX_COMPOSITE_DEPTH`, `MAX_ACCOUNT_ITEMS`,
 //!   `MAX_TYPE_DEPTH` or `MAX_IDL_BYTES`;
-//! - nesting deeper than `MAX_NESTING_DEPTH`, a parse error, a panic in the parser, or
-//!   no answer within `EMITTER_TIME_LIMIT`.
+//! - a file of more than `MAX_SOURCE_BYTES`, nesting deeper than `MAX_NESTING_DEPTH`, a
+//!   parse error, a panic in the parser, or no answer within `EMITTER_TIME_LIMIT`.
 //!
 //! Two parts are left out of an IDL that the emitter otherwise reads exactly:
 //! - the `pda` of an account whose seeds need evaluation (`Vault::SEED`, a function
@@ -88,6 +88,11 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::OwnedSemaphorePermit;
 use tracing::{debug, info, warn};
+
+/// The largest source file the IDL step reads, in bytes. Each level of the parser's
+/// recursion takes at least one byte, so this bounds the stack the emitter thread needs
+/// for any file. The largest lesson file has 10 KB.
+pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
 
 /// The deepest nesting the IDL step reads, as `tokens::scan` counts it.
 pub const MAX_NESTING_DEPTH: usize = 256;
@@ -108,23 +113,29 @@ pub const MAX_IDENT_BYTES: usize = 128;
 pub const MAX_COMPOSITE_DEPTH: usize = 16;
 
 /// The most account items (single and composite) in the whole IDL. A transaction can
-/// hold some tens of accounts, so 4096 is far above any real program.
-pub const MAX_ACCOUNT_ITEMS: usize = 4096;
+/// hold some tens of accounts, so 1024 is far above any real program.
+pub const MAX_ACCOUNT_ITEMS: usize = 1024;
 
 /// The most steps in one IDL type: each `Option`, `Vec`, `Box`, array and type alias is
 /// one step. With `MAX_COMPOSITE_DEPTH` this keeps the IDL JSON less than 128 levels
 /// deep, the most that `serde_json` reads back.
 pub const MAX_TYPE_DEPTH: usize = 32;
 
-/// The largest IDL, as serialized JSON.
-pub const MAX_IDL_BYTES: usize = 1024 * 1024;
+/// The largest IDL, as serialized JSON. The build cache keeps each IDL for its TTL. The
+/// largest IDL of the lesson fixtures is under 7 KB.
+pub const MAX_IDL_BYTES: usize = 64 * 1024;
 
-/// The stack of the emitter thread. The deepest inputs (`MAX_NESTING_DEPTH`) needed 7 to
-/// 8 MiB in a debug build when this was measured, so this is at least 16 times that
-/// need. `tests::deep_shapes_at_the_limit_fit_an_eighth_of_the_emitter_stack` runs each
-/// deep shape on a thread with `EMITTER_STACK_BYTES / 8`. A release build needs less.
+/// The stack of the emitter thread. Two tests hold its margin:
+/// - `tests::a_full_file_of_any_shape_fits_a_quarter_of_the_emitter_stack`, in an
+///   optimized build: a file of `MAX_SOURCE_BYTES`, with no depth check. The shape that
+///   needs the most, `&&&..u8` as a type, fits in 52 MiB and not in 50 on arm64, so the
+///   margin there is 4.9. CI holds a margin of 4 on x86_64, in a release build with the
+///   compiler of the image.
+/// - `tests::deep_shapes_at_the_limit_fit_an_eighth_of_the_emitter_stack`, also in a
+///   debug build: the deepest inputs that `MAX_NESTING_DEPTH` lets through.
+///
 /// Only the pages the thread touches take memory.
-pub const EMITTER_STACK_BYTES: usize = 128 * 1024 * 1024;
+pub const EMITTER_STACK_BYTES: usize = 256 * 1024 * 1024;
 
 /// How long the build response waits for the IDL.
 pub const EMITTER_TIME_LIMIT: Duration = Duration::from_secs(5);
@@ -134,17 +145,47 @@ pub const EMITTER_TIME_LIMIT: Duration = Duration::from_secs(5);
 #[cfg(panic = "abort")]
 compile_error!("the IDL step needs panic = \"unwind\"");
 
-/// The IDL for a finished build, or `None`. `slot` is the build's concurrency permit;
-/// the emitter thread holds it until the thread ends.
-pub async fn for_build(
-    success: bool,
-    files: &Files,
-    slot: OwnedSemaphorePermit,
-) -> Option<Box<RawValue>> {
-    if !success {
-        return None;
+/// The IDL step's answer for a finished build.
+#[derive(Debug)]
+pub enum Outcome {
+    /// The program's IDL, or `None` when the program has no IDL the emitter gives. The
+    /// same files give the same answer again, so the build cache keeps the build.
+    Answer(Option<Box<RawValue>>),
+    /// The emitter did not answer this time: its thread did not start, could not be
+    /// joined, or passed the time limit. The response has `idl: null`, and the build
+    /// cache does not keep the build, so a later request can get the IDL.
+    NoAnswer,
+}
+
+impl Outcome {
+    /// The build cache may keep the build.
+    pub fn answered(&self) -> bool {
+        matches!(self, Self::Answer(_))
     }
-    run_limited(files.clone(), emit_files, slot, EMITTER_TIME_LIMIT).await
+
+    /// The IDL for the response.
+    pub fn into_idl(self) -> Option<Box<RawValue>> {
+        match self {
+            Self::Answer(idl) => idl,
+            Self::NoAnswer => None,
+        }
+    }
+}
+
+/// The IDL for a finished build. `slot` is the build's concurrency permit; the emitter
+/// thread holds it until the thread ends.
+pub async fn for_build(success: bool, files: &Files, slot: OwnedSemaphorePermit) -> Outcome {
+    if !success {
+        return Outcome::Answer(None);
+    }
+    run_limited(
+        files.clone(),
+        emit_files,
+        slot,
+        EMITTER_STACK_BYTES,
+        EMITTER_TIME_LIMIT,
+    )
+    .await
 }
 
 /// Reads the IDL of the crate in the request files. Runs on the emitter thread.
@@ -189,28 +230,29 @@ fn parse_file(source: &str) -> Result<syn::File> {
     Ok(syn::parse2(tokens::read(source)?)?)
 }
 
-/// Runs `emit` on the request files on a new thread with `EMITTER_STACK_BYTES` of
-/// stack, and waits at most `time_limit` for it.
+/// Runs `emit` on the request files on a new thread with `stack` bytes of stack, and
+/// waits at most `time_limit` for it.
 ///
 /// A thread cannot be stopped from outside. After the time limit the response goes out
 /// with `idl: null` and the thread runs on until it ends. The size caps of the build
-/// request, `MAX_NESTING_DEPTH` and the output bounds are what bound that work:
-/// `emit_files` parses each request file at most once, and the emitter stops at the
-/// first output bound it passes. The thread holds `slot`, so it still counts against
-/// the build concurrency limit while it runs. A new thread per run also frees
+/// request, `MAX_SOURCE_BYTES`, `MAX_NESTING_DEPTH` and the output bounds are what bound
+/// that work: `emit_files` parses each request file at most once, and the emitter stops
+/// at the first output bound it passes. The thread holds `slot`, so it still counts
+/// against the build concurrency limit while it runs. A new thread per run also frees
 /// proc-macro2's per-thread source map.
 async fn run_limited<F>(
     files: Files,
     emit: F,
     slot: OwnedSemaphorePermit,
+    stack: usize,
     time_limit: Duration,
-) -> Option<Box<RawValue>>
+) -> Outcome
 where
     F: FnOnce(&Files) -> Result<Box<RawValue>> + Send + 'static,
 {
     let spawned = std::thread::Builder::new()
         .name("idl-emitter".into())
-        .stack_size(EMITTER_STACK_BYTES)
+        .stack_size(stack)
         .spawn(move || {
             let _slot = slot;
             emit(&files)
@@ -219,7 +261,7 @@ where
         Ok(thread) => thread,
         Err(e) => {
             warn!(error = %e, "No IDL: the emitter thread did not start");
-            return None;
+            return Outcome::NoAnswer;
         }
     };
     // `join()` gives `Err` when the thread panicked: the panic stays in that thread.
@@ -229,22 +271,24 @@ where
     )
     .await;
     match joined {
-        Ok(Ok(Ok(Ok(idl)))) => Some(idl),
+        Ok(Ok(Ok(Ok(idl)))) => Outcome::Answer(Some(idl)),
         Ok(Ok(Ok(Err(reason)))) => {
             info!(reason = %reason, "No IDL for this program");
-            None
+            Outcome::Answer(None)
         }
+        // The emitter reads the files in the same way each time, so a panic is an
+        // answer too.
         Ok(Ok(Err(_))) => {
             warn!("No IDL: the emitter panicked");
-            None
+            Outcome::Answer(None)
         }
         Ok(Err(e)) => {
             warn!(error = %e, "No IDL: the emitter join task failed");
-            None
+            Outcome::NoAnswer
         }
         Err(_) => {
             warn!("No IDL: the emitter passed its time limit");
-            None
+            Outcome::NoAnswer
         }
     }
 }
