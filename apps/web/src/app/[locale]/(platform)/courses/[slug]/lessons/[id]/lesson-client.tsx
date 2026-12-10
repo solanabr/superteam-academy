@@ -27,6 +27,7 @@ import {
 } from "@/lib/lessons/lesson-events";
 import { createClient } from "@/lib/supabase/client";
 import { isCapstoneLesson } from "@/lib/credentials/capstone-identity";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import { useAuth } from "@/lib/auth/auth-provider";
 import { useOnChainEnroll } from "@/hooks/use-on-chain-enroll";
 import { useBuildWarmup } from "@/hooks/use-build-warmup";
@@ -296,6 +297,7 @@ export function LessonPageClient({
   const [programKeypairSecret, setProgramKeypairSecret] = useState<
     number[] | null
   >(null);
+  const [programIdl, setProgramIdl] = useState<ProgramIdl | null>(null);
 
   // Per-block proofs, submitted to the inverted completion gate. Transient — a
   // ref (not state) since block-level results are never persisted or rendered.
@@ -358,6 +360,7 @@ export function LessonPageClient({
   const resetBuild = useCallback(() => {
     setBuildUuid(null);
     setProgramKeypairSecret(null);
+    setProgramIdl(null);
   }, []);
 
   // Bank the work done on THIS lesson so an anonymous learner never loses it at
@@ -696,9 +699,15 @@ export function LessonPageClient({
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (
-        e as CustomEvent<{ buildUuid: string; programKeypairSecret?: number[] }>
+        e as CustomEvent<{
+          buildUuid: string;
+          programKeypairSecret?: number[];
+          programIdl?: ProgramIdl;
+        }>
       ).detail;
       setBuildUuid(detail.buildUuid);
+      // Each build replaces it: a build with no IDL has none.
+      setProgramIdl(detail.programIdl ?? null);
       if (detail.programKeypairSecret) {
         setProgramKeypairSecret(detail.programKeypairSecret);
       }
@@ -727,6 +736,7 @@ export function LessonPageClient({
       capstoneAiOff,
       buildUuid,
       programKeypairSecret,
+      programIdl,
       resetBuild,
       canSubmit: gateReady,
       videoEmbeds,
@@ -752,6 +762,7 @@ export function LessonPageClient({
       capstoneAiOff,
       buildUuid,
       programKeypairSecret,
+      programIdl,
       resetBuild,
       gateReady,
       videoEmbeds,

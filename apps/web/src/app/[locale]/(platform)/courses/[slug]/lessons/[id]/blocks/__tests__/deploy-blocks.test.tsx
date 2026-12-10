@@ -26,6 +26,8 @@ vi.mock("next/dynamic", () => ({
         <div
           data-testid="dynamic-stub"
           data-deployable={String(props.isDeployable)}
+          data-call-panel={String(props.callPanel)}
+          data-idl={JSON.stringify(props.programIdl)}
         />
       );
     },
@@ -135,6 +137,30 @@ describe("deploy blocks with the in-lesson deploy on", () => {
     );
     expect(screen.getAllByTestId("dynamic-stub")).toHaveLength(3);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("give the deploy panel the build's IDL and its call panel", () => {
+    const programIdl = {
+      address: "GDDMwNyyx8uB6zrqwBFHjLLG3TBYk2F8Az4yrQC5RzMp",
+      metadata: { name: "first_program" },
+      instructions: [],
+    };
+    renderWithIntl(
+      <DeployedProgramCardBlock
+        block={deployBlock}
+        ctx={{ ...makeCtx(), programIdl }}
+      />
+    );
+    const stub = screen.getByTestId("dynamic-stub");
+    expect(stub.dataset.callPanel).toBe("true");
+    expect(JSON.parse(stub.dataset.idl!)).toEqual(programIdl);
+  });
+
+  it("leave the call panel to the lesson's own program explorer", () => {
+    const ctx = makeCtx();
+    ctx.lesson.blocks = [codeBlock, explorerBlock];
+    renderWithIntl(<DeployedProgramCardBlock block={deployBlock} ctx={ctx} />);
+    expect(screen.getByTestId("dynamic-stub").dataset.callPanel).toBe("false");
   });
 
   it("keep a deployable code block waiting on the deploy", () => {

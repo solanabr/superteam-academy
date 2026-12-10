@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { PublicKey } from "@solana/web3.js";
 import messages from "@/messages/en.json";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import { DeployPanel } from "../deploy-panel";
 
 const LAB_KEY = new PublicKey("B7o8NfV81HzjuZFWQTTx3Xdvh77Dqoajwib3kWEnvzJF");
@@ -62,12 +63,23 @@ vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
 
 vi.mock("@/lib/gamification/celebration", () => ({ celebrate: h.celebrate }));
 
+// The call panel has its own suite. Here it shows what it was given.
+vi.mock("../generic-program-explorer", () => ({
+  GenericProgramExplorer: (props: { idlJson: string; programId?: string }) => (
+    <div data-testid="call-panel" data-program={props.programId}>
+      {props.idlJson}
+    </div>
+  ),
+}));
+
 // POST status the save route returns; GET (existing-deployment check) always
 // reports "not deployed" so the panel starts in its ready state.
 let postStatus = 200;
 let postBody: Record<string, unknown> = {};
 
-function renderPanel() {
+function renderPanel(
+  props: { programIdl?: ProgramIdl | null; callPanel?: boolean } = {}
+) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <DeployPanel
@@ -75,6 +87,7 @@ function renderPanel() {
         lessonId="lesson-1"
         courseSlug="solana-101"
         courseId="course-solana-101"
+        {...props}
       />
     </NextIntlClientProvider>
   );
@@ -225,5 +238,112 @@ describe("DeployPanel — save outcome after a successful deploy", () => {
     );
     // The on-chain deploy still succeeded — the program id is shown.
     expect(screen.getByText(PROGRAM_ID)).toBeInTheDocument();
+  });
+});
+
+describe("DeployPanel — the call panel", () => {
+  const IDL: ProgramIdl = {
+    address: PROGRAM_ID,
+    metadata: { name: "first_program" },
+    instructions: [
+      { name: "ping", discriminator: [1, 2], accounts: [], args: [] },
+    ],
+  };
+
+  async function deploy() {
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+    await screen.findByText("Deployment recorded");
+  }
+
+  it("is under a finished deploy, with the build's IDL and its program", async () => {
+    renderPanel({ programIdl: IDL, callPanel: true });
+    expect(screen.queryByTestId("call-panel")).not.toBeInTheDocument();
+    await deploy();
+
+    const panel = await screen.findByTestId("call-panel");
+    expect(JSON.parse(panel.textContent!)).toEqual(IDL);
+    expect(panel.dataset.program).toBe(PROGRAM_ID);
+  });
+
+  it("is still there after a reload, which has no build", async () => {
+    const first = renderPanel({ programIdl: IDL, callPanel: true });
+    await deploy();
+    first.unmount();
+
+    renderPanel({ callPanel: true });
+    const panel = await screen.findByTestId("call-panel");
+    expect(panel.dataset.program).toBe(PROGRAM_ID);
+  });
+
+  it("uses the IDL of the program that was deployed, not of a build made meanwhile", async () => {
+    let finish: (result: unknown) => void = () => {};
+    h.deployProgram.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const view = renderPanel({ programIdl: IDL, callPanel: true });
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to Devnet" }));
+    await waitFor(() => expect(h.deployProgram).toHaveBeenCalled());
+
+    const nextBuild = { ...IDL, address: LAB_KEY.toBase58() };
+    view.rerender(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <DeployPanel
+          buildUuid="build-uuid-456"
+          lessonId="lesson-1"
+          courseSlug="solana-101"
+          courseId="course-solana-101"
+          programIdl={nextBuild}
+          callPanel
+        />
+      </NextIntlClientProvider>
+    );
+    finish({
+      programId: PROGRAM_ID,
+      programIdPubkey: new PublicKey(PROGRAM_ID),
+      totalChunks: 0,
+      durationMs: 0,
+      rentLamports: 0,
+    });
+
+    const panel = await screen.findByTestId("call-panel");
+    expect(JSON.parse(panel.textContent!)).toEqual(IDL);
+  });
+
+  it.each([
+    ["the build gave no IDL", { programIdl: null, callPanel: true }],
+    [
+      "the IDL is another program's",
+      {
+        programIdl: { ...IDL, address: LAB_KEY.toBase58() },
+        callPanel: true,
+      },
+    ],
+    [
+      "the lesson has its own program explorer",
+      { programIdl: IDL, callPanel: false },
+    ],
+  ])("is not there when %s", async (_name, props) => {
+    renderPanel(props);
+    await deploy();
+    // Long enough for the lazy panel to load, had there been one.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("call-panel")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("goes when the next deploy has no IDL", async () => {
+    const first = renderPanel({ programIdl: IDL, callPanel: true });
+    await deploy();
+    first.unmount();
+    localStorage.removeItem(
+      `deploy-result-${LAB_KEY.toBase58().slice(0, 8)}-solana-101-lesson-1`
+    );
+
+    renderPanel({ programIdl: null, callPanel: true });
+    await deploy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("call-panel")).not.toBeInTheDocument();
   });
 });

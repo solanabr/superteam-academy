@@ -95,13 +95,14 @@ vi.mock("@solana/wallet-adapter-react-ui", () => ({
   useWalletModal: () => ({ setVisible: h.openWalletModal }),
 }));
 
-function renderExplorer(idlJson: string = IDL) {
+function renderExplorer(idlJson: string = IDL, programId?: string) {
   return render(
     <NextIntlClientProvider locale="en" messages={messages}>
       <GenericProgramExplorer
         idlJson={idlJson}
         courseSlug={COURSE_SLUG}
         courseId="course-btc-to-sol"
+        programId={programId}
       />
     </NextIntlClientProvider>
   );
@@ -310,7 +311,7 @@ describe("GenericProgramExplorer — pubkey arguments", () => {
   it("offers the address field and the wallet shortcut for a pubkey arg", async () => {
     renderExplorer(idlWithArg("pubkey"));
 
-    fireEvent.click(await screen.findByText("Set_owner"));
+    fireEvent.click(await screen.findByText("Set Owner"));
 
     const input = await screen.findByPlaceholderText("Base58 address...");
     fireEvent.click(screen.getByRole("button", { name: "My wallet" }));
@@ -321,7 +322,7 @@ describe("GenericProgramExplorer — pubkey arguments", () => {
     h.signTransaction.mockRejectedValue(new Error("stop after signing"));
     renderExplorer(idlWithArg("pubkey"));
 
-    fireEvent.click(await screen.findByText("Set_owner"));
+    fireEvent.click(await screen.findByText("Set Owner"));
     fireEvent.change(await screen.findByRole("textbox"), {
       target: { value: OWNER.toBase58() },
     });
@@ -370,7 +371,7 @@ describe("GenericProgramExplorer — PDA with an arg seed", () => {
       })
     );
 
-    fireEvent.click(await screen.findByText("Create_note"));
+    fireEvent.click(await screen.findByText("Create Note"));
 
     expect(
       await screen.findByPlaceholderText("PublicKey...")
@@ -386,7 +387,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
     h.getAccountInfo.mockResolvedValue({ data: vaultStateData(42) });
     renderExplorer(vaultIdl());
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
 
     expect(
       await screen.findByText("VaultState", undefined, AFTER_READ)
@@ -439,7 +440,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
     });
     renderExplorer(vaultIdl());
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
 
     expect(
       await screen.findByText(NO_ACCOUNT_DATA, undefined, AFTER_READ)
@@ -452,7 +453,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
     h.getAccountInfo.mockResolvedValue({ data: Buffer.from(VAULT_DISC) });
     renderExplorer(vaultIdl());
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
 
     expect(
       await screen.findByText(NO_ACCOUNT_DATA, undefined, AFTER_READ)
@@ -464,7 +465,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
     h.getAccountInfo.mockResolvedValue(null);
     renderExplorer(vaultIdl());
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
 
     expect(
       await screen.findByText(NO_ACCOUNT_DATA, undefined, AFTER_READ)
@@ -476,7 +477,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
     h.getAccountInfo.mockRejectedValue(new Error("read failed"));
     renderExplorer(vaultIdl());
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
 
     expect(
       await screen.findByText(NO_ACCOUNT_DATA, undefined, AFTER_READ)
@@ -489,7 +490,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
     h.getAccountInfo.mockResolvedValue({ data: vaultStateData(42) });
     renderExplorer(vaultIdl({ accounts: [], types: [] }));
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
 
     expect(
       await screen.findByText(NO_ACCOUNT_DATA, undefined, AFTER_READ)
@@ -524,7 +525,7 @@ describe("GenericProgramExplorer — account data after a call", () => {
       })
     );
 
-    await execute("Initialize_vault");
+    await execute("Initialize Vault");
     await screen.findByText("VaultState", undefined, AFTER_READ);
 
     fireEvent.click(screen.getByText("Ping"));
@@ -542,9 +543,134 @@ describe("GenericProgramExplorer — account data after a call", () => {
   it("shows no account data section before the first call", async () => {
     renderExplorer(vaultIdl());
 
-    await screen.findByText("Initialize_vault");
+    await screen.findByText("Initialize Vault");
 
     expect(screen.queryByText(NO_ACCOUNT_DATA)).not.toBeInTheDocument();
     expect(screen.queryByText("Account Data")).not.toBeInTheDocument();
+  });
+});
+
+describe("GenericProgramExplorer — a program of its own", () => {
+  // The program the IDL was made for. The learner's latest deploy in the
+  // course (`PROGRAM_ID`, in storage) is another one.
+  const OWN_PROGRAM_ID = Keypair.generate().publicKey.toBase58();
+
+  interface SentTx {
+    instructions: {
+      programId: PublicKey;
+      keys: { pubkey: PublicKey }[];
+    }[];
+  }
+
+  /** The instruction of the last call the lab key was asked to sign. */
+  function lastCall() {
+    const tx = h.signTransaction.mock.calls.at(-1)?.[0] as SentTx;
+    return tx.instructions[0]!;
+  }
+
+  it("calls that program, and does not ask the server which one", async () => {
+    h.signTransaction.mockRejectedValue(new Error("stop after signing"));
+    renderExplorer(IDL, OWN_PROGRAM_ID);
+
+    await execute("Ping");
+
+    expect(await screen.findByText("stop after signing")).toBeInTheDocument();
+    expect(lastCall().programId.toBase58()).toBe(OWN_PROGRAM_ID);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("makes new account keys for a new program", async () => {
+    h.signTransaction.mockRejectedValue(new Error("stop after signing"));
+    const idl = vaultIdl({
+      instructions: [
+        {
+          name: "create",
+          discriminator: [1, 2, 3, 4, 5, 6, 7, 8],
+          accounts: [{ name: "counter", writable: true, signer: true }],
+          args: [],
+        },
+      ],
+    });
+    const keys: string[] = [];
+    for (const id of [OWN_PROGRAM_ID, OWN_PROGRAM_ID, PROGRAM_ID]) {
+      const { unmount } = renderExplorer(idl, id);
+      await execute("Create");
+      await screen.findByText("stop after signing");
+      keys.push(lastCall().keys[0]!.pubkey.toBase58());
+      unmount();
+    }
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+});
+
+describe("GenericProgramExplorer — an instruction the panel cannot call", () => {
+  const CANNOT_CALL = messages.deploy.explorer.cannotCall;
+  const idlWithArgs = (...types: unknown[]) =>
+    vaultIdl({
+      instructions: [
+        {
+          name: "configure",
+          discriminator: [1, 2, 3, 4, 5, 6, 7, 8],
+          accounts: [{ name: "user", signer: true }],
+          args: types.map((type, i) => ({ name: `arg_${i}`, type })),
+        },
+      ],
+    });
+
+  it.each([
+    [{ option: "bool" }],
+    [{ vec: "u8" }],
+    [{ array: ["u16", 2] }],
+    [{ defined: { name: "VaultState" } }],
+    ["bytes"],
+    ["f64"],
+  ])("has no form for an instruction that takes %j", async (type) => {
+    renderExplorer(idlWithArgs("u64", type));
+
+    fireEvent.click(await screen.findByText("Configure"));
+
+    expect(await screen.findByText(CANNOT_CALL)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Execute/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("has no form for an instruction with a group of accounts, and keeps the others", async () => {
+    const group = {
+      name: "shared",
+      accounts: [{ name: "user", signer: true }],
+    };
+    const instruction = { discriminator: [1, 2], args: [] };
+    renderExplorer(
+      vaultIdl({
+        instructions: [
+          { ...instruction, name: "grouped", accounts: [group] },
+          { ...instruction, name: "plain", accounts: group.accounts },
+        ],
+      })
+    );
+
+    fireEvent.click(await screen.findByText("Grouped"));
+    expect(await screen.findByText(CANNOT_CALL)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Execute/ })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Plain"));
+    expect(screen.queryByText(CANNOT_CALL)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Execute/ })).toBeEnabled();
+  });
+
+  it("has a form when one line of text holds each value", async () => {
+    renderExplorer(
+      idlWithArgs("u8", "i64", "u128", "bool", "string", "pubkey")
+    );
+
+    fireEvent.click(await screen.findByText("Configure"));
+
+    expect(await screen.findAllByRole("textbox")).toHaveLength(5);
+    expect(screen.getByRole("button", { name: /Execute/ })).toBeEnabled();
   });
 });

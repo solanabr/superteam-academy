@@ -990,6 +990,7 @@ async function runBuildChallenge(
     ...(harnessNotice ? { harnessNotice } : {}),
     buildUuid: result.uuid,
     programKeypairSecret: Array.from(programKeypair.secretKey),
+    programIdl: result.idl,
   };
 }
 
@@ -1084,6 +1085,7 @@ export function ChallengeRunner({
                 detail: {
                   buildUuid: result.buildUuid,
                   programKeypairSecret: result.programKeypairSecret,
+                  programIdl: result.programIdl,
                 },
               })
             );

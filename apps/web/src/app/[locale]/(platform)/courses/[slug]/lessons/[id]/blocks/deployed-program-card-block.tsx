@@ -22,6 +22,10 @@ export function DeployedProgramCardBlock({ ctx }: BlockRenderProps) {
   // The lab is for learners enrolled in the course. The panel is not mounted
   // for anyone else, so no lab key is made for them.
   if (!ctx.isEnrolled) return <LabEnrollNotice />;
+  // A lesson with its own program explorer block already has a call panel.
+  const hasProgramExplorer = ctx.lesson.blocks.some(
+    (block) => block._type === "program-explorer"
+  );
   return (
     <DeployPanel
       buildUuid={ctx.buildUuid ?? ""}
@@ -29,6 +33,8 @@ export function DeployedProgramCardBlock({ ctx }: BlockRenderProps) {
       courseSlug={ctx.courseSlug}
       courseId={ctx.courseId}
       programKeypairSecret={ctx.programKeypairSecret ?? undefined}
+      programIdl={ctx.programIdl ?? null}
+      callPanel={!hasProgramExplorer}
       xpReward={ctx.xpReward}
       isCompleted={ctx.isCompleted}
       canSubmit={ctx.canSubmit}

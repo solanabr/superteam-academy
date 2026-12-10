@@ -3,6 +3,7 @@ import type { TestCase, BuildType } from "@superteam-lms/types";
 import type { editor } from "monaco-editor";
 import type { BuildServiceFailure } from "@/lib/build-server/failure";
 import type { EditorMarker } from "@/lib/challenge/diagnostic-position";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import type { FormatStatus } from "@/lib/editor/format-code";
 
 export type EditorLanguage = "typescript" | "rust" | "json";
@@ -42,6 +43,8 @@ export interface ExecutionResult {
   buildUuid?: string | null;
   /** Pre-generated program keypair secret for deploy (declare_id injection). */
   programKeypairSecret?: number[];
+  /** The built program's IDL, when the build server gave one. */
+  programIdl?: ProgramIdl;
 }
 
 export interface ChallengeState {

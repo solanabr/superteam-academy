@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 import type { Lesson, LessonBlock } from "@superteam-lms/types";
 import type { VideoEmbedMap } from "@/lib/video/types";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import type { CodePart } from "@/components/editor/types";
 
 /**
@@ -58,6 +59,8 @@ export interface BlockContext {
   /** Latest successful build (for deployable code + the deployed-program card). */
   buildUuid: string | null;
   programKeypairSecret: number[] | null;
+  /** The latest build's IDL, when the build server gave one. */
+  programIdl?: ProgramIdl | null;
   /** Clear the current build (deploy panel `onBuildExpired`). */
   resetBuild: () => void;
   /**

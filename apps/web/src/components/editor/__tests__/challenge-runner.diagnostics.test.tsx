@@ -327,3 +327,27 @@ describe("ChallengeRunner build diagnostics", () => {
     expect(spread.split("\n")[5]).toBe("    missing_value");
   });
 });
+
+describe("ChallengeRunner build event", () => {
+  const IDL = {
+    address: "GDDMwNyyx8uB6zrqwBFHjLLG3TBYk2F8Az4yrQC5RzMp",
+    metadata: { name: "first_program" },
+    instructions: [],
+  };
+
+  it.each([
+    ["the build's IDL", { idl: IDL }, IDL],
+    ["no IDL when the build has none", {}, undefined],
+  ])("tells the lesson %s", async (_name, answer, expected) => {
+    const details: { buildUuid: string; programIdl?: unknown }[] = [];
+    const listen = (e: Event) =>
+      details.push((e as CustomEvent<(typeof details)[0]>).detail);
+    window.addEventListener("superteam:build-complete", listen);
+    await run({ success: true, stderr: "", uuid: "u1", ...answer });
+    await waitFor(() => expect(details).toHaveLength(1));
+    window.removeEventListener("superteam:build-complete", listen);
+
+    expect(details[0]!.buildUuid).toBe("u1");
+    expect(details[0]!.programIdl).toEqual(expected);
+  });
+});

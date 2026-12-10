@@ -39,6 +39,7 @@ interface Body {
   kind?: string;
   binaryB64?: string;
   diagnostics?: unknown;
+  idl?: unknown;
 }
 
 /** One entry as the build server sends it. */
@@ -114,6 +115,24 @@ describe("POST /api/build-program", () => {
     expect(body).toMatchObject({ success: true, binaryB64: "AAAA" });
     expect(body.kind).toBeUndefined();
     expect(unavailableEvents()).toHaveLength(0);
+  });
+
+  it("returns the program's IDL, and none when the build server sends null", async () => {
+    const idl = {
+      address: "GDDMwNyyx8uB6zrqwBFHjLLG3TBYk2F8Az4yrQC5RzMp",
+      metadata: { name: "first_program" },
+      instructions: [
+        { name: "ping", discriminator: [1, 2], accounts: [], args: [] },
+      ],
+    };
+    const built = { success: true, stderr: "", uuid: "u1", binary_b64: "AAAA" };
+    fetchMock.mockResolvedValueOnce(json(200, { ...built, idl }));
+    fetchMock.mockResolvedValueOnce(json(200, { ...built, idl: null }));
+
+    expect((await call()).body.idl).toEqual(idl);
+    const without = await call();
+    expect(without.body.success).toBe(true);
+    expect(without.body).not.toHaveProperty("idl");
   });
 
   it("passes a compile failure through without a kind", async () => {

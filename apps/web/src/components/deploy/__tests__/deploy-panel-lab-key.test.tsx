@@ -103,6 +103,11 @@ vi.mock("@superteam-lms/deploy", async (importOriginal) => ({
 
 vi.mock("@/lib/gamification/celebration", () => ({ celebrate: vi.fn() }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: h.trackEvent }));
+vi.mock("../generic-program-explorer", () => ({
+  GenericProgramExplorer: (props: { programId?: string }) => (
+    <div data-testid="call-panel">{props.programId}</div>
+  ),
+}));
 
 const RESULT = {
   programId: PROGRAM_ID,
@@ -425,13 +430,15 @@ describe("DeployPanel — what leaves the browser", () => {
 
 describe("DeployPanel — a reload keeps the key and the deploy", () => {
   /** A deploy that stops after two chunks, as a closed tab would leave it. */
-  async function interruptDeploy(): Promise<DeploymentState> {
+  async function interruptDeploy(
+    props: Parameters<typeof renderPanel>[0] = {}
+  ): Promise<DeploymentState> {
     const state = deployState();
     h.deployProgram.mockImplementation(async (params: EngineParams) => {
       params.callbacks.onStateUpdate(state);
       return new Promise(() => {});
     });
-    const view = renderPanel();
+    const view = renderPanel(props);
     await clickDeploy();
     await waitFor(() => expect(h.deployProgram).toHaveBeenCalledTimes(1));
     view.unmount();
@@ -473,6 +480,30 @@ describe("DeployPanel — a reload keeps the key and the deploy", () => {
     for (const ask of Object.values(h.wallet)) {
       expect(ask).not.toHaveBeenCalled();
     }
+  });
+
+  it("shows the call panel after a resume: the IDL came back with the deploy", async () => {
+    await interruptDeploy({
+      callPanel: true,
+      programIdl: {
+        address: PROGRAM_ID,
+        metadata: { name: "first_program" },
+        instructions: [],
+      },
+    });
+
+    renderPanel({
+      callPanel: true,
+      buildUuid: "",
+      programKeypairSecret: undefined,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Resume Deployment" })
+    );
+
+    expect(await screen.findByTestId("call-panel")).toHaveTextContent(
+      PROGRAM_ID
+    );
   });
 
   it("does not offer a resume when the program's bytes did not survive", async () => {

@@ -973,7 +973,8 @@
       "base58AddressPlaceholder": "Dirección Base58...",
       "publicKeyPlaceholder": "Clave pública...",
       "myWallet": "Mi billetera",
-      "noAccountData": "No hay datos de cuenta para mostrar."
+      "noAccountData": "No hay datos de cuenta para mostrar.",
+      "cannotCall": "Este panel todavía no puede llamar a esta instrucción."
     },
     "capstone": {
       "journeyTitle": "Tu Camino",

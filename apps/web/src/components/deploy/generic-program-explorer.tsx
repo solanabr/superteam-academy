@@ -38,10 +38,15 @@ import { LabNetworkNote } from "./lab-network-note";
 // ---------------------------------------------------------------------------
 
 interface GenericProgramExplorerProps {
-  /** Raw IDL JSON string from the content bundle */
+  /** Raw IDL JSON string, from the content bundle or from the build server */
   idlJson: string;
   courseSlug: string;
   courseId: string;
+  /**
+   * The program to call, when the IDL is that program's own. Without it, the
+   * panel calls the learner's latest deploy in the course.
+   */
+  programId?: string;
 }
 
 interface TxHistoryEntry {
@@ -72,10 +77,17 @@ function truncateAddress(addr: string): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 
-/** Convert camelCase to Title Case: "initializeCounter" → "Initialize Counter" */
+/**
+ * Convert an IDL name to Title Case: "initializeCounter" and
+ * "initialize_counter" → "Initialize Counter"
+ */
 function formatInstructionName(name: string): string {
-  const spaced = name.replace(/([A-Z])/g, " $1");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return name
+    .replace(/([A-Z])/g, " $1")
+    .split(/[\s_]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 /**
@@ -117,6 +129,20 @@ function isPubkeyType(t: string): boolean {
 /** Check if an IDL arg type is numeric */
 function isNumericType(t: string): boolean {
   return /^[ui](8|16|32|64|128)$/.test(t);
+}
+
+/**
+ * The panel has one text field for each argument, so it takes only the types
+ * one line of text can hold. It would send any other type as wrong bytes.
+ */
+function isEnterableType(type: unknown): boolean {
+  return (
+    typeof type === "string" &&
+    (isNumericType(type) ||
+      isPubkeyType(type) ||
+      type === "bool" ||
+      type === "string")
+  );
 }
 
 /** Check if an IDL arg type needs BN (> 32 bits) */
@@ -166,6 +192,7 @@ export function GenericProgramExplorer({
   idlJson,
   courseSlug,
   courseId,
+  programId: ownProgramId,
 }: GenericProgramExplorerProps) {
   const t = useTranslations("deploy.explorer");
   // The lab key signs and pays: the learner's own wallet signs nothing in
@@ -205,9 +232,11 @@ export function GenericProgramExplorer({
 
   // Wallet-scoped localStorage key prefix to prevent cross-user cache leaks
   const walletPrefix = publicKey ? publicKey.toBase58().slice(0, 8) : "";
-  const storagePrefix = walletPrefix
-    ? `${walletPrefix}-${programName}-${courseSlug}`
-    : `${programName}-${courseSlug}`;
+  // An account key belongs to the program that made the account, so a new
+  // program does not get the keys of the one before it.
+  const storagePrefix = [walletPrefix, programName, courseSlug, ownProgramId]
+    .filter(Boolean)
+    .join("-");
 
   // Instruction coder (singleton per IDL)
   const instructionCoder = useMemo(() => {
@@ -234,7 +263,9 @@ export function GenericProgramExplorer({
   }, [idl]);
 
   // State
-  const [programId, setProgramId] = useState<string | null>(null);
+  const [programId, setProgramId] = useState<string | null>(
+    ownProgramId ?? null
+  );
   const [txHistory, setTxHistory] = useState<TxHistoryEntry[]>([]);
   const [isExecuting, setIsExecuting] = useState(false);
   const [activeInstruction, setActiveInstruction] = useState<string | null>(
@@ -293,6 +324,10 @@ export function GenericProgramExplorer({
   // ---------------------------------------------------------------------------
 
   useEffect(() => {
+    if (ownProgramId) {
+      setProgramId(ownProgramId);
+      return;
+    }
     // Read from wallet-scoped localStorage key
     if (walletPrefix) {
       try {
@@ -330,7 +365,7 @@ export function GenericProgramExplorer({
       }
     }
     checkServer();
-  }, [courseSlug, courseId, walletPrefix]);
+  }, [courseSlug, courseId, walletPrefix, ownProgramId]);
 
   // Auto-scroll tx history
   useEffect(() => {
@@ -747,6 +782,10 @@ export function GenericProgramExplorer({
         {/* Instruction cards */}
         {instructions.map((ix) => {
           const isActive = activeInstruction === ix.name;
+          // The panel has no fields for a group of accounts either.
+          const canCall =
+            ix.args.every((arg) => isEnterableType(arg.type)) &&
+            !ix.accounts.some((acc) => "accounts" in acc);
           const currentArgs = argValues[ix.name] ?? [];
           const resolutions = publicKey
             ? resolveAllAccounts(
@@ -789,7 +828,12 @@ export function GenericProgramExplorer({
               </button>
 
               {/* Expanded content */}
-              {isActive && (
+              {isActive && !canCall && (
+                <p className="border-border/30 border-t px-4 py-3 text-xs text-muted-foreground">
+                  {t("cannotCall")}
+                </p>
+              )}
+              {isActive && canCall && (
                 <div className="border-border/30 space-y-3 border-t px-4 py-3">
                   {/* Arg inputs */}
                   {ix.args.length > 0 && (

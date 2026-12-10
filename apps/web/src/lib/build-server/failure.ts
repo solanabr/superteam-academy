@@ -1,3 +1,4 @@
+import { readProgramIdl, type ProgramIdl } from "@/lib/deploy/program-idl";
 import { readDiagnostics, type BuildDiagnostic } from "./diagnostics";
 
 /**
@@ -51,6 +52,11 @@ export interface BuildServerVerdict {
    * the answer is a verdict.
    */
   diagnostics: BuildDiagnostic[];
+  /**
+   * The program's IDL. Absent when the answer has none or one the call panel
+   * cannot use: like the diagnostics, it never decides a verdict.
+   */
+  idl?: ProgramIdl;
 }
 
 export type BuildServerAnswer =
@@ -67,18 +73,24 @@ function isOptionalString(value: unknown): value is string | null | undefined {
 
 function toVerdict(body: unknown): BuildServerVerdict | null {
   if (typeof body !== "object" || body === null) return null;
-  const { success, stderr, uuid, binary_b64, diagnostics } = body as Record<
-    string,
-    unknown
-  >;
+  const {
+    success,
+    stderr,
+    uuid,
+    binary_b64,
+    diagnostics,
+    idl: rawIdl,
+  } = body as Record<string, unknown>;
   if (typeof success !== "boolean" || typeof stderr !== "string") return null;
   if (!isOptionalString(uuid) || !isOptionalString(binary_b64)) return null;
+  const idl = readProgramIdl(rawIdl);
   return {
     success,
     stderr,
     uuid: uuid ?? null,
     ...(typeof binary_b64 === "string" ? { binary_b64 } : {}),
     diagnostics: readDiagnostics(diagnostics),
+    ...(idl ? { idl } : {}),
   };
 }
 

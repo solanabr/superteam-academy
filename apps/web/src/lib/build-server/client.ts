@@ -1,4 +1,5 @@
 import type { BuildResult } from "@superteam-lms/types";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import type { BuildDiagnostic } from "./diagnostics";
 import { isBuildFailureKind, type BuildFailureKind } from "./failure";
 
@@ -18,6 +19,8 @@ export interface BuildProgramResponse extends BuildResult {
    * were sent. The route checks each entry. Absent on a failed request.
    */
   diagnostics?: BuildDiagnostic[];
+  /** The built program's IDL. The route checks it. Absent when there is none. */
+  idl?: ProgramIdl;
 }
 
 /**

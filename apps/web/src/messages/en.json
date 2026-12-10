@@ -973,7 +973,8 @@
       "base58AddressPlaceholder": "Base58 address...",
       "publicKeyPlaceholder": "PublicKey...",
       "myWallet": "My wallet",
-      "noAccountData": "No account data to show."
+      "noAccountData": "No account data to show.",
+      "cannotCall": "This panel cannot call this instruction yet."
     },
     "capstone": {
       "journeyTitle": "Your Journey",

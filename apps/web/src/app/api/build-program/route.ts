@@ -5,6 +5,7 @@ import { logError, logEvent } from "@/lib/logging";
 import { ERROR_IDS } from "@/constants/errorIds";
 import { isRateLimited } from "@/lib/rate-limit";
 import { serverEnv } from "@/lib/env.server";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import type { BuildDiagnostic } from "@/lib/build-server/diagnostics";
 import {
   readBuildServerAnswer,
@@ -33,6 +34,8 @@ interface BuildProgramResponse {
   binaryB64?: string;
   /** The compiler's errors and warnings; set on every build result. */
   diagnostics?: BuildDiagnostic[];
+  /** The program's IDL, for the lesson's call panel. Absent when there is none. */
+  idl?: ProgramIdl;
 }
 
 // --- Config ------------------------------------------------------------------
@@ -238,6 +241,8 @@ export async function POST(
           binaryB64: answer.verdict.binary_b64,
           // Checked entry by entry in readBuildServerAnswer.
           diagnostics: answer.verdict.diagnostics,
+          // Checked there too.
+          idl: answer.verdict.idl,
         });
     }
   } catch (err: unknown) {

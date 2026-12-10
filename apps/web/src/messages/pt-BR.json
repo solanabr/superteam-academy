@@ -973,7 +973,8 @@
       "base58AddressPlaceholder": "Endereço Base58...",
       "publicKeyPlaceholder": "Chave pública...",
       "myWallet": "Minha carteira",
-      "noAccountData": "Nenhum dado de conta para mostrar."
+      "noAccountData": "Nenhum dado de conta para mostrar.",
+      "cannotCall": "Este painel ainda não consegue chamar esta instrução."
     },
     "capstone": {
       "journeyTitle": "Sua Jornada",

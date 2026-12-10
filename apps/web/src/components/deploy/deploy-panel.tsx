@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import {
   closeBuffer,
@@ -44,10 +45,14 @@ import type { DeployPhase } from "@/lib/deploy/progress";
 import {
   clearDeployState,
   readDeployBinary,
+  readDeployIdl,
   readDeployState,
   saveDeployBinary,
+  saveDeployIdl,
   writeDeployState,
 } from "@/lib/deploy/deploy-state-storage";
+import { readDeployedIdl, writeDeployedIdl } from "@/lib/deploy/deployed-idl";
+import type { ProgramIdl } from "@/lib/deploy/program-idl";
 import { useLabConnection } from "@/lib/solana/lab-connection";
 import { useLabDevnetGuard } from "@/hooks/use-lab-devnet-guard";
 import { useLabKey } from "@/hooks/use-lab-key";
@@ -62,6 +67,16 @@ import { DeployProgressView, type DeployLogEntry } from "./deploy-progress";
 import { DeploySuccessCard } from "./deploy-success-card";
 import { WalletFundingCard } from "./wallet-funding-card";
 
+// Loaded with the first finished deploy that has an IDL: it brings Anchor's
+// coders, which nothing before that needs.
+const GenericProgramExplorer = dynamic(
+  () =>
+    import("./generic-program-explorer").then((mod) => ({
+      default: mod.GenericProgramExplorer,
+    })),
+  { ssr: false }
+);
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -73,6 +88,13 @@ interface DeployPanelProps {
   courseId: string;
   /** Pre-generated program keypair from build-time declare_id injection. */
   programKeypairSecret?: number[];
+  /** The build's IDL, when the build server gave one. */
+  programIdl?: ProgramIdl | null;
+  /**
+   * Show the call panel under a finished deploy whose IDL is known. Off in a
+   * lesson that has its own program explorer.
+   */
+  callPanel?: boolean;
   /** Lesson XP, for the success card's submit affordance. */
   xpReward?: number;
   /** The lesson is already complete (submit is done). */
@@ -131,6 +153,8 @@ export function DeployPanel({
   courseSlug,
   courseId,
   programKeypairSecret,
+  programIdl = null,
+  callPanel = false,
   xpReward = 0,
   isCompleted = false,
   canSubmit = true,
@@ -557,6 +581,14 @@ export function DeployPanel({
   // Save program ID on success
   const handleSuccess = useCallback(
     (deployResult: DeployResult) => {
+      // The IDL of the program that was deployed, which may not be the latest
+      // build's: the learner can build again while a deploy runs.
+      const scope = { keyPrefix: walletPrefix, courseId, lessonId };
+      const deployedIdl = [readDeployIdl(scope), programIdl].find(
+        (idl) => idl?.address === deployResult.programId
+      );
+      writeDeployedIdl(scope, deployedIdl ?? null);
+
       setResult(deployResult);
       setPanelState("success");
       setSavedState(null);
@@ -598,7 +630,15 @@ export function DeployPanel({
       // failed save is surfaced with a retry, never silently swallowed (#622).
       runSave(deployResult);
     },
-    [clearStored, courseSlug, lessonId, walletPrefix, runSave]
+    [
+      clearStored,
+      courseSlug,
+      courseId,
+      lessonId,
+      walletPrefix,
+      programIdl,
+      runSave,
+    ]
   );
 
   /** Shared failure handling for both the fresh deploy and the resume. */
@@ -658,6 +698,10 @@ export function DeployPanel({
     try {
       await reclaimBuffer(abandoned);
       // Kept for the tab's life, so a reload can resume this upload.
+      saveDeployIdl(
+        { keyPrefix: walletPrefix, courseId, lessonId },
+        programIdl
+      );
       const binary = getCachedBinary(buildUuid);
       if (binary) {
         saveDeployBinary(
@@ -685,6 +729,7 @@ export function DeployPanel({
     ensureLabDevnet,
     buildUuid,
     programKeypairSecret,
+    programIdl,
     buildCallbacks,
     handleSuccess,
     handleFailure,
@@ -789,6 +834,16 @@ export function DeployPanel({
     );
   }, [lessonId]);
 
+  // The IDL the call panel uses: the one kept for exactly this program.
+  const deployedIdlJson = useMemo(() => {
+    if (!callPanel || !result) return null;
+    const idl = readDeployedIdl(
+      { keyPrefix: walletPrefix, courseId, lessonId },
+      result.programId
+    );
+    return idl ? JSON.stringify(idl) : null;
+  }, [callPanel, result, walletPrefix, courseId, lessonId]);
+
   /** Everything renders inside this shell, so the anchor is always present. */
   const shell = (children: React.ReactNode) => (
     <div
@@ -813,24 +868,35 @@ export function DeployPanel({
   // -------------------------------------------------------------------------
   if (panelState === "success" && result) {
     return shell(
-      <DeploySuccessCard
-        programId={result.programId}
-        rentLamports={result.rentLamports}
-        durationMs={result.durationMs}
-        xpReward={xpReward}
-        isComplete={isCompleted}
-        canSubmit={canSubmit}
-        busy={runInFlight}
-        onSubmit={handleRequestSubmit}
-        saveStatus={saveStatus}
-        saveStatusSlot={
-          <DeploySaveStatus
-            ref={saveErrorRef}
-            status={saveStatus}
-            onRetry={() => runSave(result)}
+      <>
+        <DeploySuccessCard
+          programId={result.programId}
+          rentLamports={result.rentLamports}
+          durationMs={result.durationMs}
+          xpReward={xpReward}
+          isComplete={isCompleted}
+          canSubmit={canSubmit}
+          busy={runInFlight}
+          onSubmit={handleRequestSubmit}
+          saveStatus={saveStatus}
+          saveStatusSlot={
+            <DeploySaveStatus
+              ref={saveErrorRef}
+              status={saveStatus}
+              onRetry={() => runSave(result)}
+            />
+          }
+        />
+        {deployedIdlJson && (
+          <GenericProgramExplorer
+            key={result.programId}
+            idlJson={deployedIdlJson}
+            programId={result.programId}
+            courseSlug={courseSlug}
+            courseId={courseId}
           />
-        }
-      />
+        )}
+      </>
     );
   }
 

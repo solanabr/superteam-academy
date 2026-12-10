@@ -68,6 +68,35 @@ describe("readBuildServerAnswer: a 200", () => {
     });
   });
 
+  it("carries the program's IDL", async () => {
+    const idl = {
+      address: "GDDMwNyyx8uB6zrqwBFHjLLG3TBYk2F8Az4yrQC5RzMp",
+      metadata: { name: "first_program" },
+      instructions: [
+        { name: "ping", discriminator: [1, 2], accounts: [], args: [] },
+      ],
+    };
+    expect(
+      await readBuildServerAnswer(
+        json(200, { success: true, stderr: "", uuid: "u1", idl })
+      )
+    ).toMatchObject({ kind: "verdict", verdict: { success: true, idl } });
+  });
+
+  it.each([[undefined], [null], ["idl"], [{}], [{ instructions: [null] }]])(
+    "is a verdict with no IDL when the IDL is %j",
+    async (idl) => {
+      const answer = await readBuildServerAnswer(
+        json(200, { success: true, stderr: "", uuid: "u1", idl })
+      );
+      expect(answer).toMatchObject({
+        kind: "verdict",
+        verdict: { success: true },
+      });
+      expect(answer).not.toHaveProperty("verdict.idl");
+    }
+  );
+
   it("is a verdict for a compile failure, which has no uuid or binary", async () => {
     expect(
       await readBuildServerAnswer(

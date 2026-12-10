@@ -1,10 +1,12 @@
 import type { DeploymentState } from "@superteam-lms/deploy";
+import { readProgramIdl, type ProgramIdl } from "./program-idl";
 
 /**
- * `sessionStorage` for a lab deploy in progress: how far the upload got, and
- * the compiled program it uploads. With both, a deploy that a pause or a page
- * reload interrupted resumes where it stopped. The lab key that pays for it is
- * kept elsewhere (`lib/solana/lab-keypair.ts`) and outlives the tab.
+ * `sessionStorage` for a lab deploy in progress: how far the upload got, the
+ * compiled program it uploads, and the program's IDL. With the first two, a
+ * deploy that a pause or a page reload interrupted resumes where it stopped.
+ * The lab key that pays for it is kept elsewhere (`lib/solana/lab-keypair.ts`)
+ * and outlives the tab.
  *
  * A saved deploy belongs to one lab key and one lesson. A resume writes to a
  * buffer only that key controls, so it is never offered to another key.
@@ -12,6 +14,7 @@ import type { DeploymentState } from "@superteam-lms/deploy";
 
 const STATE_PREFIX = "deploy-state-";
 const BINARY_PREFIX = "deploy-binary-";
+const IDL_PREFIX = "deploy-pending-idl-";
 const BASE64_CHUNK = 0x8000;
 
 export interface DeployStateScope {
@@ -54,9 +57,9 @@ export function writeDeployState(
   }
 }
 
-/** Removes the saved deploy and its program bytes. */
+/** Removes the saved deploy, its program bytes and its IDL. */
 export function clearDeployState(scope: DeployStateScope): void {
-  for (const prefix of [STATE_PREFIX, BINARY_PREFIX]) {
+  for (const prefix of [STATE_PREFIX, BINARY_PREFIX, IDL_PREFIX]) {
     const key = storageKey(prefix, scope);
     if (!key) continue;
     try {
@@ -119,6 +122,36 @@ export function readDeployBinary(
       return null;
     }
     return fromBase64(parsed.base64);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps the IDL of the build that is being deployed, or drops the one of the
+ * deploy before it. A resume after a reload has no build in memory to ask.
+ */
+export function saveDeployIdl(
+  scope: DeployStateScope,
+  idl: ProgramIdl | null
+): void {
+  const key = storageKey(IDL_PREFIX, scope);
+  if (!key) return;
+  try {
+    if (idl) sessionStorage.setItem(key, JSON.stringify(idl));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // sessionStorage full or unavailable — non-critical.
+  }
+}
+
+/** The IDL kept for the deploy in progress, or null. */
+export function readDeployIdl(scope: DeployStateScope): ProgramIdl | null {
+  const key = storageKey(IDL_PREFIX, scope);
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? readProgramIdl(JSON.parse(raw) as unknown) : null;
   } catch {
     return null;
   }
