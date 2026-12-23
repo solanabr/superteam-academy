@@ -13,6 +13,7 @@ import { logError } from "@/lib/logging";
 import { ERROR_IDS } from "@/constants/errorIds";
 import { TEST_OUT_MAX_XP } from "@/lib/courses/test-out";
 import { XpAccountClosedError } from "@/lib/solana/xp-account-errors";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 
 export type BatchCompleteErrorCode =
   | "course_not_found"
@@ -227,6 +228,9 @@ export async function batchCompleteCourse(params: {
       if (err instanceof XpAccountClosedError) {
         throw new BatchCompleteError("xp_account_closed", err.message);
       }
+      // The daily cap or the balance floor refuses every later lesson too.
+      // The caller answers like a freeze; a re-run completes the rest.
+      if (err instanceof PlatformSpendRefusedError) throw err;
       // Isolate the failure: the learner passed, so partial progress is real and
       // must persist. Re-running the test-out (idempotent via the bitmap re-read)
       // retries only the lessons still unset.

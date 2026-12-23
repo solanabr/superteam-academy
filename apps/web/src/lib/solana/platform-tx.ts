@@ -4,6 +4,7 @@ import { SendTransactionError } from "@solana/web3.js";
 import type {
   Connection,
   Keypair,
+  PublicKey,
   Transaction,
   TransactionError,
 } from "@solana/web3.js";
@@ -13,6 +14,15 @@ import {
   recordPlatformTx,
   type SpendContext,
 } from "@/lib/platform-spend/ledger";
+import {
+  releasePlatformSpend,
+  reservePlatformSpend,
+} from "@/lib/platform-spend/budget";
+import {
+  BUDGET_KIND_FOR_ACTION,
+  txFeeLamports,
+  type SpendHold,
+} from "@/lib/platform-spend/spend-cost";
 import type { FeePayer } from "./sponsor";
 import { setComputeBudget, writableAccounts } from "./compute-budget";
 import { estimatePriorityFee } from "./priority-fee";
@@ -28,6 +38,16 @@ export interface SendPlatformTxOptions {
    */
   computeUnits: number;
   context: SpendContext;
+  /**
+   * Upper bound on the rent platform keys pay in this transaction. Booked with
+   * the fee against the action's daily cap before signing.
+   */
+  rentLamports?: number;
+  /**
+   * Platform keys other than the fee payer that pay that rent. Each one is
+   * held to the balance floor, like the fee payer.
+   */
+  rentPayers?: PublicKey[];
   /**
    * The program's IDL error map. When given, failures are translated the way
    * Anchor's `.rpc()` translates them, so callers that classify AnchorError /
@@ -64,6 +84,12 @@ export interface SendPlatformTxOptions {
  * Prepends the compute budget: `computeUnits` as the limit and a priority fee
  * priced on the accounts the transaction writes. The fee is part of the
  * confirmed transaction's `meta.fee`, so settlement counts it with the rest.
+ *
+ * Before it signs, the fee and `rentLamports` are booked against the daily cap
+ * for the action's spend kind, and every paying wallet is held to the balance
+ * floor (lib/platform-spend/budget.ts). A refusal throws
+ * PlatformSpendRefusedError with nothing signed. The hold is returned when
+ * nothing reached the cluster: `beforeSend` threw, or the node refused it.
  */
 export async function sendPlatformTransaction(
   connection: Connection,
@@ -77,6 +103,8 @@ export async function sendPlatformTransaction(
     context,
     idlErrors,
     beforeSend,
+    rentLamports = 0,
+    rentPayers = [],
   } = options;
   const translate = (err: unknown): unknown =>
     idlErrors ? (translateError(err, idlErrors) as unknown) : err;
@@ -92,12 +120,36 @@ export async function sendPlatformTransaction(
   setComputeBudget(tx, { units: computeUnits, microLamports });
   tx.feePayer = feePayer.keypair.publicKey;
   tx.recentBlockhash = blockhash;
+
+  const kind = BUDGET_KIND_FOR_ACTION[context.action];
+  let hold: SpendHold | null = null;
+  if (kind) {
+    // Transaction.sign dedupes by public key, and so does the fee.
+    const signatures = new Set(
+      [feePayer.keypair, ...signers].map((k) => k.publicKey.toBase58())
+    ).size;
+    hold = await reservePlatformSpend(connection, {
+      kind,
+      lamports:
+        txFeeLamports(signatures, computeUnits, microLamports) + rentLamports,
+      payers: [feePayer.keypair.publicKey, ...rentPayers],
+    });
+  }
+  const release = async () => {
+    if (hold) await releasePlatformSpend(hold);
+  };
+
   // Transaction.sign dedupes by public key, so a fee payer that is also a
   // required signer (the devnet fallback) signs once.
   tx.sign(feePayer.keypair, ...signers);
   if (!tx.signature) throw new Error("transaction failed to sign");
   const signature = bs58.encode(tx.signature);
-  await beforeSend?.({ signature, lastValidBlockHeight });
+  try {
+    await beforeSend?.({ signature, lastValidBlockHeight });
+  } catch (err) {
+    await release();
+    throw err;
+  }
 
   let sendError: unknown = null;
   try {
@@ -109,6 +161,7 @@ export async function sendPlatformTransaction(
   }
 
   if (sendError instanceof SendTransactionError) {
+    await release();
     throw translate(sendError);
   }
 

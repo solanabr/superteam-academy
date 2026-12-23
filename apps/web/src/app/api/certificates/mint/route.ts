@@ -14,11 +14,12 @@ import { fetchEnrollment, fetchCourse } from "@/lib/solana/academy-reads";
 import { getProgramId } from "@/lib/solana/pda";
 import { uploadCertificateMetadata } from "@/lib/solana/arweave";
 import { capCredentialName } from "@/lib/solana/credential-metadata";
-import { isRateLimited, getClientIp } from "@/lib/rate-limit";
+import { isRateLimited, getClientIp, releaseRateLimit } from "@/lib/rate-limit";
 import { isCourseInMaintenance } from "@/lib/content/deployments";
 import { isPlatformFrozen } from "@/lib/platform/freeze";
 import { platformFrozenResponse } from "@/lib/platform/freeze-http";
 import { checkCapstoneCredentialGate } from "@/lib/credentials/capstone-gate";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 import { logError } from "@/lib/logging";
 import {
   credentialMetadataUri,
@@ -26,11 +27,18 @@ import {
 } from "@/lib/metadata/pinned-uri";
 import { ERROR_IDS } from "@/constants/errorIds";
 
+/** The per-(user, course) in-flight lock. */
+const MINT_LOCK_NAMESPACE = "certificates:mint:inflight";
+/** Longer than an upload plus a mint and its confirmation. */
+const MINT_LOCK_WINDOW_MS = 120_000;
+
 /**
  * Manual certificate minting for completed courses.
  * Used when the automatic webhook chain failed (e.g. missing trackCollectionAddress).
  */
 export async function POST(request: NextRequest) {
+  // Set once this request holds the in-flight lock, so `finally` returns it.
+  let lockKey: string | null = null;
   try {
     const supabase = await createClient();
     const {
@@ -78,10 +86,12 @@ export async function POST(request: NextRequest) {
     // attempt costs an Arweave upload and a platform-funded tx (the backend
     // keypair is `payer`), and every rejection above returns before either, so
     // an unthrottled caller can loop this route for free at the platform's cost.
+    // Both limiters fail closed: a store error refuses rather than paying.
     if (
       await isRateLimited("certificates:mint", user.id, {
         maxTokens: 10,
         refillIntervalMs: 3_600_000,
+        failClosed: true,
       })
     ) {
       return NextResponse.json(
@@ -96,7 +106,7 @@ export async function POST(request: NextRequest) {
       await isRateLimited(
         "certificates:mint:ip",
         getClientIp(request.headers),
-        { maxTokens: 200, refillIntervalMs: 3_600_000 }
+        { maxTokens: 200, refillIntervalMs: 3_600_000, failClosed: true }
       )
     ) {
       return NextResponse.json(
@@ -104,6 +114,28 @@ export async function POST(request: NextRequest) {
         { status: 429, headers: { "Retry-After": "3600" } }
       );
     }
+
+    // One mint at a time per (user, course). Every attempt pays for a
+    // metadata upload before the program can refuse a second credential, so
+    // concurrent requests would each pay. The lock goes back on every exit; a
+    // request killed mid-flight frees it when the window ends.
+    if (
+      await isRateLimited(MINT_LOCK_NAMESPACE, `${user.id}:${courseId}`, {
+        maxTokens: 1,
+        refillIntervalMs: MINT_LOCK_WINDOW_MS,
+        failClosed: true,
+      })
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "This certificate is already being minted. Please wait a moment and try again.",
+          reason: "mint_in_progress",
+        },
+        { status: 429, headers: { "Retry-After": "30" } }
+      );
+    }
+    lockKey = `${user.id}:${courseId}`;
 
     // Get wallet address from profile
     const adminClient = createAdminClient();
@@ -314,6 +346,11 @@ export async function POST(request: NextRequest) {
     } catch (mintErr) {
       // Clean up orphaned metadata row
       await adminClient.from("nft_metadata").delete().eq("id", metadataRow.id);
+      // Over the daily credential cap, or a paying wallet is under its floor:
+      // nothing was signed, and the learner retries like after a freeze.
+      if (mintErr instanceof PlatformSpendRefusedError) {
+        return platformFrozenResponse();
+      }
       // Surface the real cause: resolve Anchor program codes (e.g.
       // MintingPaused, backend-signer constraint) and detect infra failures
       // (unfunded payer, missing signer) instead of a single opaque message.
@@ -372,5 +409,7 @@ export async function POST(request: NextRequest) {
       { error: "Internal server error" },
       { status: 500 }
     );
+  } finally {
+    if (lockKey) await releaseRateLimit(MINT_LOCK_NAMESPACE, lockKey);
   }
 }

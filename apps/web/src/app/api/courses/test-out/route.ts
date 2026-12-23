@@ -9,6 +9,7 @@ import { isOnChainProgramLive } from "@/lib/solana/academy-program";
 import { isCourseInMaintenance } from "@/lib/content/deployments";
 import { isPlatformFrozen } from "@/lib/platform/freeze";
 import { platformFrozenResponse } from "@/lib/platform/freeze-http";
+import { PlatformSpendRefusedError } from "@/lib/platform-spend/spend-cost";
 import {
   nextCourseAfter,
   isCourseTestOutEligible,
@@ -338,6 +339,9 @@ export async function POST(request: NextRequest) {
       await releaseRateLimit(lockNs, lockKey);
     }
   } catch (err: unknown) {
+    if (err instanceof PlatformSpendRefusedError) {
+      return platformFrozenResponse();
+    }
     if (err instanceof BatchCompleteError) {
       const status =
         err.code === "enrollment_missing"

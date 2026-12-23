@@ -57,6 +57,7 @@ vi.mock("@/lib/solana/credential-metadata", () => ({
 vi.mock("@/lib/rate-limit", () => ({
   isRateLimited,
   getClientIp: () => "203.0.113.7",
+  releaseRateLimit: vi.fn(),
 }));
 vi.mock("@/lib/content/deployments", () => ({ isCourseInMaintenance }));
 vi.mock("@/lib/platform/freeze", () => ({ isPlatformFrozen }));

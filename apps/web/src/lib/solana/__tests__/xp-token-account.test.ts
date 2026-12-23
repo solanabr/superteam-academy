@@ -63,6 +63,10 @@ const h = vi.hoisted(() => ({
 const sponsor = Keypair.generate();
 
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.db }));
 vi.mock("@/lib/logging", () => ({ logEvent: h.logEvent }));
 vi.mock("@/lib/analytics/server-capture", () => ({

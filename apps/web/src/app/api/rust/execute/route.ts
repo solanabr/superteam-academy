@@ -73,6 +73,7 @@ export async function POST(
       await isRateLimited("rust-execute", user.id, {
         maxTokens: MAX_TOKENS,
         refillIntervalMs: REFILL_INTERVAL_MS,
+        failClosed: true,
       })
     ) {
       return NextResponse.json(

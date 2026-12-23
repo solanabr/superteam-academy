@@ -7,6 +7,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // the validated server env. Stub all three so the unit under test is just the
 // secret parsing + graceful-fallback logic — no network, no env boot.
 vi.mock("server-only", () => ({}));
+vi.mock(
+  "@/lib/platform-spend/budget",
+  () => import("@/lib/platform-spend/__tests__/budget-pass-through")
+);
 // `serverEnv.ARWEAVE_UPLOADER_SECRET` is read live via a getter (not a frozen
 // property) so each test's direct `process.env.ARWEAVE_UPLOADER_SECRET`
 // mutation below is reflected — this file never calls `resetModules()`.
@@ -64,6 +68,23 @@ describe("uploadCertificateMetadata — graceful fallback", () => {
     else process.env.ARWEAVE_UPLOADER_SECRET = originalSecret;
     errorSpy.mockRestore();
     warnSpy.mockRestore();
+  });
+
+  it("returns null without uploading when the cap or the floor refuses", async () => {
+    process.env.ARWEAVE_UPLOADER_SECRET = VALID_SECRET;
+    const { reservePlatformSpend } =
+      await import("@/lib/platform-spend/budget");
+    const { PlatformSpendRefusedError } =
+      await import("@/lib/platform-spend/spend-cost");
+    vi.mocked(reservePlatformSpend).mockRejectedValueOnce(
+      new PlatformSpendRefusedError("metadata_upload", "cap")
+    );
+
+    await expect(uploadCertificateMetadata(METADATA)).resolves.toBeNull();
+    expect(uploadJson).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(reservePlatformSpend).mock.calls.at(-1)?.[1]
+    ).toMatchObject({ kind: "metadata_upload" });
   });
 
   it("returns null (not throw) when the secret is absent", async () => {

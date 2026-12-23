@@ -14,6 +14,14 @@ import {
   emitServerEvent,
   type SponsorDeclineReason,
 } from "@/lib/platform-spend/events";
+import {
+  releasePlatformSpend,
+  reservePlatformSpend,
+} from "@/lib/platform-spend/budget";
+import {
+  ENROLLMENT_RENT_LAMPORTS,
+  txFeeLamports,
+} from "@/lib/platform-spend/spend-cost";
 import { getConnection, getPlatformFeePayer } from "./academy-program";
 import {
   courseGeneration,
@@ -75,6 +83,12 @@ import { findCoursePDA, findEnrollmentPDA, getProgramId } from "./pda";
  * `PRIORITY_FEE_MAX_MICROLAMPORTS`, so the most one sponsorship can add is
  * their product. The learner co-signs after the sponsor, so the budget can't
  * be changed without breaking the sponsor's signature.
+ *
+ * Before the sponsor signs, the fee and the rent are booked against the daily
+ * sponsorship cap, and the sponsor is held to the balance floor
+ * (lib/platform-spend/budget.ts). A refusal throws PlatformSpendRefusedError.
+ * The hold is not returned when the learner never submits: the total errs
+ * high.
  */
 export interface SponsoredEnrollTransaction {
   /** Base64 transaction, sponsor-signed, still missing the learner signature. */
@@ -177,6 +191,16 @@ export async function buildSponsoredEnrollTransaction(
   // cannot be the fee payer either.
   transaction.feePayer = sponsor.keypair.publicKey;
   transaction.recentBlockhash = blockhash;
+
+  // Two signatures: the sponsor and the learner. A re-enroll re-initialises
+  // the account in place and pays no rent.
+  const hold = await reservePlatformSpend(connection, {
+    kind: "enroll_sponsor",
+    lamports:
+      txFeeLamports(2, COMPUTE_UNIT_LIMITS.enroll, microLamports) +
+      (action === "enroll_sponsor" ? ENROLLMENT_RENT_LAMPORTS : 0),
+    payers: [sponsor.keypair.publicKey],
+  });
   transaction.partialSign(sponsor.keypair);
   // The fee payer signs first, so its signature is the transaction id the
   // learner's submission will land under.
@@ -184,17 +208,27 @@ export async function buildSponsoredEnrollTransaction(
   const signature = bs58.encode(transaction.signature);
 
   // Reserve before handing anything out. A concurrent request that reserved
-  // first wins; this one is declined rather than sponsored twice.
-  const reserved = await reserveSponsoredEnroll({
-    ...key,
-    signature,
-    action,
-    userId,
-    payer: sponsor.keypair.publicKey.toBase58(),
-    payerRole: sponsor.role,
-    lastValidBlockHeight,
-  });
-  if (reserved === "conflict") return { ok: false, reason: "in_flight" };
+  // first wins; this one is declined rather than sponsored twice. When the
+  // slot is not reserved, nothing is handed out, so the hold goes back.
+  let reserved: "reserved" | "conflict";
+  try {
+    reserved = await reserveSponsoredEnroll({
+      ...key,
+      signature,
+      action,
+      userId,
+      payer: sponsor.keypair.publicKey.toBase58(),
+      payerRole: sponsor.role,
+      lastValidBlockHeight,
+    });
+  } catch (err) {
+    await releasePlatformSpend(hold);
+    throw err;
+  }
+  if (reserved === "conflict") {
+    await releasePlatformSpend(hold);
+    return { ok: false, reason: "in_flight" };
+  }
 
   return {
     ok: true,
