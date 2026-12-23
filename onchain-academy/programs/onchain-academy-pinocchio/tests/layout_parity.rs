@@ -98,6 +98,32 @@ fn config_layout() {
     assert!(pstate::config::paused(&d));
 }
 
+#[test]
+fn pending_authority_layout() {
+    // 0..8 disc | 8..40 new_authority | 40 bump
+    let first = Pubkey::new_unique();
+    let mut d = vec![0u8; c::PENDING_AUTHORITY_SIZE];
+    assert_eq!(d.len(), 41);
+    pstate::pending_authority::init(&mut d, &addr(first), 253);
+
+    assert_eq!(&d[0..8], &c::ACC_PENDING_AUTHORITY[..], "discriminator");
+    assert_eq!(rd_addr(&d, 8), first.to_bytes(), "new_authority @8");
+    assert_eq!(d[40], 253, "bump @40");
+    assert_eq!(
+        pstate::pending_authority::new_authority(&d).as_array(),
+        &first.to_bytes()
+    );
+    assert_eq!(pstate::pending_authority::bump(&d), 253);
+    assert!(pstate::pending_authority::validate(&d).is_ok());
+    assert!(pstate::pending_authority::validate(&d[..40]).is_err());
+
+    // A second proposal replaces the key and keeps the bump.
+    let second = Pubkey::new_unique();
+    pstate::pending_authority::set_new_authority(&mut d, &addr(second));
+    assert_eq!(rd_addr(&d, 8), second.to_bytes(), "new_authority replaced");
+    assert_eq!(d[40], 253, "bump untouched");
+}
+
 fn course_case(course_id: &str, prerequisite: Option<Pubkey>) {
     let creator = Pubkey::new_unique();
     let collection = Pubkey::new_unique();

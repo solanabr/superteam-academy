@@ -8,25 +8,27 @@ Regenerate: `CU_BASELINE_REGEN=1 cargo test --manifest-path tests/differential/C
 
 | Instruction                 |    CU |
 | --------------------------- | ----: |
-| initialize                  | 18780 |
-| update_config (pause)       |   729 |
-| update_config (resume)      |   727 |
-| create_course               |  4620 |
-| update_course               |  2860 |
-| register_minter             |  4325 |
-| update_minter               |  2608 |
+| initialize                  | 18782 |
+| update_config (pause)       |   720 |
+| update_config (resume)      |   718 |
+| create_course               |  4622 |
+| update_course               |  2858 |
+| register_minter             |  4323 |
+| update_minter               |  2610 |
 | revoke_minter               |  2628 |
-| enroll                      |  8975 |
+| enroll                      |  8977 |
 | complete_lesson             |  7698 |
-| finalize_course             |  8431 |
-| reward_xp                   |  6107 |
+| finalize_course             |  8433 |
+| reward_xp                   |  6109 |
 | close_enrollment            |  4519 |
-| create_achievement_type     | 11106 |
-| award_achievement           | 36458 |
-| deactivate_achievement_type |  2926 |
+| create_achievement_type     | 11108 |
+| award_achievement           | 36454 |
+| deactivate_achievement_type |  2930 |
 | issue_credential            | 31130 |
 | upgrade_credential          | 37004 |
-| close_course                |  8677 |
+| close_course                |  8675 |
+| propose_authority           |  6937 |
+| accept_authority            |  2418 |
 
-**Measured 19 transactions across all 18 instructions.** `update_config` is
+**Measured 21 transactions across all 20 instructions.** `update_config` is
 measured for both pause and resume; every other instruction contributes one row.

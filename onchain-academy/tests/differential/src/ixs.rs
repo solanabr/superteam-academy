@@ -1,4 +1,4 @@
-//! Hand-rolled instruction builders for all 18 program instructions
+//! Hand-rolled instruction builders for all 20 program instructions
 //! (Anchor discriminators + Borsh args, account orders copied from the
 //! Anchor `#[derive(Accounts)]` structs), plus the ATA / mpl-core helpers
 //! the scenarios need. Deliberately independent from both program crates.
@@ -73,6 +73,9 @@ pub fn enrollment_pda(course_id: &str, learner: &Pubkey) -> Pubkey {
 }
 pub fn minter_pda(minter: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[b"minter", minter.as_ref()], &program_id()).0
+}
+pub fn pending_authority_pda() -> Pubkey {
+    Pubkey::find_program_address(&[b"pending_authority"], &program_id()).0
 }
 pub fn achievement_pda(achievement_id: &str) -> Pubkey {
     Pubkey::find_program_address(&[b"achievement", achievement_id.as_bytes()], &program_id()).0
@@ -169,6 +172,8 @@ const IX_REWARD_XP: [u8; 8] = [144, 187, 117, 238, 89, 118, 224, 145];
 const IX_CREATE_ACHIEVEMENT_TYPE: [u8; 8] = [231, 38, 39, 228, 103, 4, 229, 19];
 const IX_AWARD_ACHIEVEMENT: [u8; 8] = [75, 47, 156, 253, 124, 231, 84, 12];
 const IX_DEACTIVATE_ACHIEVEMENT_TYPE: [u8; 8] = [185, 21, 222, 243, 192, 118, 71, 191];
+const IX_PROPOSE_AUTHORITY: [u8; 8] = [20, 148, 236, 198, 76, 119, 99, 142];
+const IX_ACCEPT_AUTHORITY: [u8; 8] = [107, 86, 198, 91, 33, 12, 107, 160];
 
 // ---- Program instructions ------------------------------------------------------
 
@@ -219,6 +224,34 @@ pub fn update_config(
             .opt(paused, |a, p| a.u8(p as u8))
             .opt(new_authority, |a, k| a.key(&k))
             .build(),
+    }
+}
+
+pub fn propose_authority(authority: &Pubkey, new_authority: &Pubkey) -> Instruction {
+    Instruction {
+        program_id: program_id(),
+        accounts: vec![
+            AccountMeta::new_readonly(config_pda(), false),
+            AccountMeta::new(pending_authority_pda(), false),
+            AccountMeta::new(*authority, true),
+            AccountMeta::new_readonly(system_program_id(), false),
+        ],
+        data: Args::new(IX_PROPOSE_AUTHORITY).key(new_authority).build(),
+    }
+}
+
+/// `authority` is the outgoing `Config.authority` (receives the rent);
+/// `new_authority` is the proposed key and signs.
+pub fn accept_authority(authority: &Pubkey, new_authority: &Pubkey) -> Instruction {
+    Instruction {
+        program_id: program_id(),
+        accounts: vec![
+            AccountMeta::new(config_pda(), false),
+            AccountMeta::new(pending_authority_pda(), false),
+            AccountMeta::new(*authority, false),
+            AccountMeta::new_readonly(*new_authority, true),
+        ],
+        data: Args::new(IX_ACCEPT_AUTHORITY).build(),
     }
 }
 

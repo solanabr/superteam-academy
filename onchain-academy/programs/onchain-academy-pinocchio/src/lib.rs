@@ -49,6 +49,8 @@ const D_REWARD_XP: u64 = disc(IX_REWARD_XP);
 const D_CREATE_ACHIEVEMENT_TYPE: u64 = disc(IX_CREATE_ACHIEVEMENT_TYPE);
 const D_AWARD_ACHIEVEMENT: u64 = disc(IX_AWARD_ACHIEVEMENT);
 const D_DEACTIVATE_ACHIEVEMENT_TYPE: u64 = disc(IX_DEACTIVATE_ACHIEVEMENT_TYPE);
+const D_PROPOSE_AUTHORITY: u64 = disc(IX_PROPOSE_AUTHORITY);
+const D_ACCEPT_AUTHORITY: u64 = disc(IX_ACCEPT_AUTHORITY);
 
 pub fn process_instruction(
     program_id: &Address,
@@ -139,6 +141,14 @@ pub fn process_instruction(
         D_DEACTIVATE_ACHIEVEMENT_TYPE => {
             sol_log("Instruction: DeactivateAchievementType");
             instructions::deactivate_achievement_type::process(accounts, args)
+        }
+        D_PROPOSE_AUTHORITY => {
+            sol_log("Instruction: ProposeAuthority");
+            instructions::propose_authority::process(accounts, args)
+        }
+        D_ACCEPT_AUTHORITY => {
+            sol_log("Instruction: AcceptAuthority");
+            instructions::accept_authority::process(accounts, args)
         }
         _ => Err(fw(INSTRUCTION_FALLBACK_NOT_FOUND)),
     }

@@ -207,6 +207,14 @@ export function minterRolePda(
   )[0];
 }
 
+/** `["pending_authority"]`: the open authority proposal, if any. */
+export function pendingAuthorityPda(programId: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("pending_authority")],
+    programId
+  )[0];
+}
+
 /** The program's ProgramData account under the upgradeable loader. */
 export function programDataAddress(programId: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync(
@@ -261,6 +269,21 @@ export function decodeConfig(data: Buffer): ConfigState {
     paused: data[104] === 1,
     courseNonce: data.readUInt32LE(105),
   };
+}
+
+const PENDING_AUTHORITY_DISCRIMINATOR = Buffer.from([
+  108, 91, 208, 174, 216, 189, 207, 93,
+]);
+
+/** PendingAuthority: 8 disc | new_authority | bump @40. Returns the proposed key. */
+export function decodePendingAuthority(data: Buffer): PublicKey {
+  if (
+    data.length < 41 ||
+    !data.subarray(0, 8).equals(PENDING_AUTHORITY_DISCRIMINATOR)
+  ) {
+    throw new Error("Not a PendingAuthority account");
+  }
+  return new PublicKey(data.subarray(8, 40));
 }
 
 export interface MinterRoleState {
@@ -335,12 +358,13 @@ export function buildInitializeIx(
 export interface UpdateConfigChange {
   newBackendSigner?: PublicKey;
   paused?: boolean;
-  newAuthority?: PublicKey;
 }
 
 /**
  * `update_config`. Rotating the backend signer must pass the CURRENT backend's
- * `["minter", old]` role PDA, which the program deactivates.
+ * `["minter", old]` role PDA, which the program deactivates. `new_authority`
+ * is always `None`: the program refuses it (6038), and the authority changes
+ * through `buildProposeAuthorityIx` + `buildAcceptAuthorityIx`.
  */
 export function buildUpdateConfigIx(
   programId: PublicKey,
@@ -371,9 +395,58 @@ export function buildUpdateConfigIx(
       params: {
         new_backend_signer: change.newBackendSigner ?? null,
         paused: change.paused ?? null,
-        new_authority: change.newAuthority ?? null,
+        new_authority: null,
       },
     }),
+  });
+}
+
+/** `propose_authority`: the current authority signs and pays the PDA rent. */
+export function buildProposeAuthorityIx(
+  programId: PublicKey,
+  authority: PublicKey,
+  newAuthority: PublicKey
+): TransactionInstruction {
+  return new TransactionInstruction({
+    programId,
+    keys: [
+      { pubkey: configPda(programId), isSigner: false, isWritable: false },
+      {
+        pubkey: pendingAuthorityPda(programId),
+        isSigner: false,
+        isWritable: true,
+      },
+      { pubkey: authority, isSigner: true, isWritable: true },
+      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ],
+    data: coder.instruction.encode("propose_authority", {
+      new_authority: newAuthority,
+    }),
+  });
+}
+
+/**
+ * `accept_authority`: the proposed key signs. `authority` is the outgoing
+ * Config.authority; it signs nothing and gets the PendingAuthority rent back.
+ */
+export function buildAcceptAuthorityIx(
+  programId: PublicKey,
+  authority: PublicKey,
+  newAuthority: PublicKey
+): TransactionInstruction {
+  return new TransactionInstruction({
+    programId,
+    keys: [
+      { pubkey: configPda(programId), isSigner: false, isWritable: true },
+      {
+        pubkey: pendingAuthorityPda(programId),
+        isSigner: false,
+        isWritable: true,
+      },
+      { pubkey: authority, isSigner: false, isWritable: true },
+      { pubkey: newAuthority, isSigner: true, isWritable: false },
+    ],
+    data: coder.instruction.encode("accept_authority", {}),
   });
 }
 
