@@ -171,6 +171,78 @@
       "title": "Digital Assets, Tokenization & Token Extensions"
     },
     {
+      "_id": "course-greed-intro-defi",
+      "_type": "course",
+      "description": "A beginner course exploring decentralized finance from the ground up: what DeFi is, how liquidity pools and AMMs work, the composability that makes DeFi protocols interoperable, yield farming risks, cross-chain bridges, and advanced liquidity design on Solana.",
+      "difficulty": "beginner",
+      "slug": {
+        "_type": "slug",
+        "current": "greed-intro-defi"
+      },
+      "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/4ba345f03373949d4865fddcb4332d664e6741253b4e162e70c1516e72595039.webp",
+      "title": "GREED Academy: Introduction to DeFi"
+    },
+    {
+      "_id": "course-greed-intro-nfts",
+      "_type": "course",
+      "description": "A beginner course on non-fungible tokens covering what NFTs are and why they were invented, the onchain mechanics behind ownership and metadata storage, how to mint your first NFT on Solana with no code, and the four NFT types defined by mutability and edition supply.",
+      "difficulty": "beginner",
+      "slug": {
+        "_type": "slug",
+        "current": "greed-intro-nfts"
+      },
+      "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/fec121c6c8626eaab1b22053f902b3e470d4bf261c84b922d0bac173b3f9a9fb.webp",
+      "title": "GREED Academy: Introduction to NFTs"
+    },
+    {
+      "_id": "course-greed-intro-tokens",
+      "_type": "course",
+      "description": "A comprehensive beginner course covering what tokens are, how they are created, token standards across Ethereum and Solana, tokenomics design, security considerations, supply mechanics, and a hands-on walkthrough of minting your first SPL token on Solana.",
+      "difficulty": "beginner",
+      "slug": {
+        "_type": "slug",
+        "current": "greed-intro-tokens"
+      },
+      "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/c3eb45d489ae440cdc0cd909646c4a1c5b19369528cb2ce248fe4e04984df0cc.webp",
+      "title": "GREED Academy: Introduction to Tokens"
+    },
+    {
+      "_id": "course-greed-intro-wallets",
+      "_type": "course",
+      "description": "A beginner course on crypto wallets covering what wallets are, their evolution from physical pouches to self-custody, wallets as identity and control centers, security threats and defenses, multi-sig and vault architecture, and DAO governance participation.",
+      "difficulty": "beginner",
+      "slug": {
+        "_type": "slug",
+        "current": "greed-intro-wallets"
+      },
+      "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/2d8a973fa114cd8ab5380a662156e19e044cafd2827de01bca32b7c5632c4737.webp",
+      "title": "GREED Academy: Introduction to Wallets"
+    },
+    {
+      "_id": "course-greed-solana-semester-1",
+      "_type": "course",
+      "description": "The first semester of the GREED Academy curriculum covering Solana fundamentals: staking and validators, on-chain governance, DeFi basics, hype and market psychology, wallet security, NFTs and communities, and practical DYOR skills for evaluating projects and collections.",
+      "difficulty": "beginner",
+      "slug": {
+        "_type": "slug",
+        "current": "greed-solana-semester-1"
+      },
+      "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/324cb5add2e7bf37fff8f79dbb3d8d3a4e3bf033d5688fdd4bf61f0e48905159.webp",
+      "title": "GREED Academy: Solana Foundations (Semester 1)"
+    },
+    {
+      "_id": "course-greed-solana-semester-2",
+      "_type": "course",
+      "description": "An intermediate course building on Semester 1 foundations: wallet hygiene and burner wallets, digital asset standards on Solana, DAO governance models, advanced DeFi liquidity provision, perpetual futures trading, onchain explorers, stablecoins, and cross-chain bridging.",
+      "difficulty": "intermediate",
+      "slug": {
+        "_type": "slug",
+        "current": "greed-solana-semester-2"
+      },
+      "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/5e891fdfaced6db7c25de586a6860d01e863dfc6d225566b2219d914c37dfb72.webp",
+      "title": "GREED Academy: Onchain Mastery (Semester 2)"
+    },
+    {
       "_id": "course-intro-web3-blockchain",
       "_type": "course",
       "description": "E se você acordasse e a sua vida digital tivesse sumido, porque ela pertence às big techs? Com o professor Marcos Crivelaro, você percorre a cidade digital, das vitrines da Web1 à cidade inteligente da Web3, entende como a blockchain e a Solana funcionam e paga um café em dólar digital. Depois, conhece DeFi, NFTs e tokenização, aprende a reconhecer golpes e faz um pagamento de teste na Devnet. No fim, a pergunta é uma só: quem controla as suas informações e os seus ativos?",
