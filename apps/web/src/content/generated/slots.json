@@ -56,6 +56,88 @@
     },
     "version": 1
   },
+  "course-greed-intro-defi": {
+    "next": 6,
+    "retired": [],
+    "slots": {
+      "lesson-gid-advanced-liquidity": 5,
+      "lesson-gid-composability": 2,
+      "lesson-gid-cross-chain": 4,
+      "lesson-gid-liquidity-amms": 1,
+      "lesson-gid-what-is-defi": 0,
+      "lesson-gid-yield-and-risks": 3
+    },
+    "version": 1
+  },
+  "course-greed-intro-nfts": {
+    "next": 4,
+    "retired": [],
+    "slots": {
+      "lesson-gin-minting-nfts": 2,
+      "lesson-gin-nft-mechanics": 1,
+      "lesson-gin-nft-types": 3,
+      "lesson-gin-what-is-an-nft": 0
+    },
+    "version": 1
+  },
+  "course-greed-intro-tokens": {
+    "next": 7,
+    "retired": [],
+    "slots": {
+      "lesson-git-how-tokens-created": 1,
+      "lesson-git-mint-first-token": 6,
+      "lesson-git-supply-design": 5,
+      "lesson-git-token-security": 4,
+      "lesson-git-token-standards": 2,
+      "lesson-git-tokenomics": 3,
+      "lesson-git-what-is-a-token": 0
+    },
+    "version": 1
+  },
+  "course-greed-intro-wallets": {
+    "next": 6,
+    "retired": [],
+    "slots": {
+      "lesson-giw-dao-governance": 5,
+      "lesson-giw-multisig-vaults": 4,
+      "lesson-giw-wallet-evolution": 1,
+      "lesson-giw-wallet-security": 3,
+      "lesson-giw-wallets-beyond": 2,
+      "lesson-giw-what-is-a-wallet": 0
+    },
+    "version": 1
+  },
+  "course-greed-solana-semester-1": {
+    "next": 9,
+    "retired": [],
+    "slots": {
+      "lesson-gs1-defi-foundations": 3,
+      "lesson-gs1-dyor-fundamentals": 7,
+      "lesson-gs1-dyor-project-research": 8,
+      "lesson-gs1-governance": 2,
+      "lesson-gs1-hype-and-market-psychology": 4,
+      "lesson-gs1-nfts-and-communities": 6,
+      "lesson-gs1-staking-and-validators": 1,
+      "lesson-gs1-wallets-and-keypairs": 5,
+      "lesson-gs1-welcome-to-greed-academy": 0
+    },
+    "version": 1
+  },
+  "course-greed-solana-semester-2": {
+    "next": 8,
+    "retired": [],
+    "slots": {
+      "lesson-gs2-cross-chain-bridging": 7,
+      "lesson-gs2-defi-liquidity": 3,
+      "lesson-gs2-digital-assets": 1,
+      "lesson-gs2-governance-daos": 2,
+      "lesson-gs2-onchain-explorers": 5,
+      "lesson-gs2-perpetual-futures": 4,
+      "lesson-gs2-stablecoins": 6,
+      "lesson-gs2-wallet-hygiene": 0
+    },
+    "version": 1
+  },
   "course-intro-web3-blockchain": {
     "next": 18,
     "retired": [],

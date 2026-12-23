@@ -472,6 +472,576 @@
     "xpReward": 420
   },
   {
+    "_id": "course-greed-intro-defi",
+    "_type": "course",
+    "creator": "3WECquwCtcKVRYNWBPFWE28ag3b1CDKchLZPXxifAJzQ",
+    "creatorRewardXp": 30,
+    "description": "A beginner course exploring decentralized finance from the ground up: what DeFi is, how liquidity pools and AMMs work, the composability that makes DeFi protocols interoperable, yield farming risks, cross-chain bridges, and advanced liquidity design on Solana.",
+    "difficulty": "beginner",
+    "duration": 6,
+    "minCompletionsForReward": 0,
+    "modules": [
+      {
+        "_key": "defi-foundations",
+        "_type": "courseModule",
+        "description": "What DeFi is and how liquidity pools power decentralized exchanges.",
+        "key": "defi-foundations",
+        "lessons": [
+          {
+            "_key": "lesson-gid-what-is-defi",
+            "_ref": "lesson-gid-what-is-defi",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gid-liquidity-amms",
+            "_ref": "lesson-gid-liquidity-amms",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "DeFi Foundations"
+      },
+      {
+        "_key": "defi-mechanics",
+        "_type": "courseModule",
+        "description": "Composability, yield farming, slippage, and impermanent loss.",
+        "key": "defi-mechanics",
+        "lessons": [
+          {
+            "_key": "lesson-gid-composability",
+            "_ref": "lesson-gid-composability",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gid-yield-and-risks",
+            "_ref": "lesson-gid-yield-and-risks",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "DeFi Mechanics"
+      },
+      {
+        "_key": "advanced-defi",
+        "_type": "courseModule",
+        "description": "Cross-chain bridges and advanced liquidity models.",
+        "key": "advanced-defi",
+        "lessons": [
+          {
+            "_key": "lesson-gid-cross-chain",
+            "_ref": "lesson-gid-cross-chain",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gid-advanced-liquidity",
+            "_ref": "lesson-gid-advanced-liquidity",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Advanced DeFi"
+      }
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "greed-intro-defi"
+    },
+    "sourceLocale": "en",
+    "tags": [
+      "solana-fundamentals",
+      "spl-tokens",
+      "transactions"
+    ],
+    "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/4ba345f03373949d4865fddcb4332d664e6741253b4e162e70c1516e72595039.webp",
+    "title": "GREED Academy: Introduction to DeFi",
+    "trackId": 0,
+    "trackLevel": 0,
+    "xpPerLesson": 20,
+    "xpReward": 150
+  },
+  {
+    "_id": "course-greed-intro-nfts",
+    "_type": "course",
+    "creator": "3WECquwCtcKVRYNWBPFWE28ag3b1CDKchLZPXxifAJzQ",
+    "creatorRewardXp": 30,
+    "description": "A beginner course on non-fungible tokens covering what NFTs are and why they were invented, the onchain mechanics behind ownership and metadata storage, how to mint your first NFT on Solana with no code, and the four NFT types defined by mutability and edition supply.",
+    "difficulty": "beginner",
+    "duration": 4,
+    "minCompletionsForReward": 0,
+    "modules": [
+      {
+        "_key": "nft-foundations",
+        "_type": "courseModule",
+        "description": "What NFTs are, why they exist, and how ownership and metadata work onchain.",
+        "key": "nft-foundations",
+        "lessons": [
+          {
+            "_key": "lesson-gin-what-is-an-nft",
+            "_ref": "lesson-gin-what-is-an-nft",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gin-nft-mechanics",
+            "_ref": "lesson-gin-nft-mechanics",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "NFT Foundations"
+      },
+      {
+        "_key": "creating-and-classifying",
+        "_type": "courseModule",
+        "description": "Mint your first NFT on Solana and learn the four types every project chooses from.",
+        "key": "creating-and-classifying",
+        "lessons": [
+          {
+            "_key": "lesson-gin-minting-nfts",
+            "_ref": "lesson-gin-minting-nfts",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gin-nft-types",
+            "_ref": "lesson-gin-nft-types",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Creating and Classifying NFTs"
+      }
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "greed-intro-nfts"
+    },
+    "sourceLocale": "en",
+    "tags": [
+      "solana-fundamentals",
+      "spl-tokens",
+      "token-metadata"
+    ],
+    "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/fec121c6c8626eaab1b22053f902b3e470d4bf261c84b922d0bac173b3f9a9fb.webp",
+    "title": "GREED Academy: Introduction to NFTs",
+    "trackId": 0,
+    "trackLevel": 0,
+    "xpPerLesson": 20,
+    "xpReward": 150
+  },
+  {
+    "_id": "course-greed-intro-tokens",
+    "_type": "course",
+    "creator": "3WECquwCtcKVRYNWBPFWE28ag3b1CDKchLZPXxifAJzQ",
+    "creatorRewardXp": 30,
+    "description": "A comprehensive beginner course covering what tokens are, how they are created, token standards across Ethereum and Solana, tokenomics design, security considerations, supply mechanics, and a hands-on walkthrough of minting your first SPL token on Solana.",
+    "difficulty": "beginner",
+    "duration": 7,
+    "minCompletionsForReward": 0,
+    "modules": [
+      {
+        "_key": "token-foundations",
+        "_type": "courseModule",
+        "description": "What tokens are, how they are created, and the standards that define them.",
+        "key": "token-foundations",
+        "lessons": [
+          {
+            "_key": "lesson-git-what-is-a-token",
+            "_ref": "lesson-git-what-is-a-token",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-git-how-tokens-created",
+            "_ref": "lesson-git-how-tokens-created",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-git-token-standards",
+            "_ref": "lesson-git-token-standards",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Token Foundations"
+      },
+      {
+        "_key": "token-economics",
+        "_type": "courseModule",
+        "description": "Tokenomics design, security pitfalls, and supply mechanics.",
+        "key": "token-economics",
+        "lessons": [
+          {
+            "_key": "lesson-git-tokenomics",
+            "_ref": "lesson-git-tokenomics",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-git-token-security",
+            "_ref": "lesson-git-token-security",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-git-supply-design",
+            "_ref": "lesson-git-supply-design",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Token Economics and Security"
+      },
+      {
+        "_key": "hands-on",
+        "_type": "courseModule",
+        "description": "Mint your first token on Solana using the CLI.",
+        "key": "hands-on",
+        "lessons": [
+          {
+            "_key": "lesson-git-mint-first-token",
+            "_ref": "lesson-git-mint-first-token",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Hands-On Practice"
+      }
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "greed-intro-tokens"
+    },
+    "sourceLocale": "en",
+    "tags": [
+      "keypairs-wallets",
+      "program-security",
+      "solana-fundamentals",
+      "spl-tokens",
+      "token-2022"
+    ],
+    "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/c3eb45d489ae440cdc0cd909646c4a1c5b19369528cb2ce248fe4e04984df0cc.webp",
+    "title": "GREED Academy: Introduction to Tokens",
+    "trackId": 0,
+    "trackLevel": 0,
+    "xpPerLesson": 20,
+    "xpReward": 150
+  },
+  {
+    "_id": "course-greed-intro-wallets",
+    "_type": "course",
+    "creator": "3WECquwCtcKVRYNWBPFWE28ag3b1CDKchLZPXxifAJzQ",
+    "creatorRewardXp": 30,
+    "description": "A beginner course on crypto wallets covering what wallets are, their evolution from physical pouches to self-custody, wallets as identity and control centers, security threats and defenses, multi-sig and vault architecture, and DAO governance participation.",
+    "difficulty": "beginner",
+    "duration": 6,
+    "minCompletionsForReward": 0,
+    "modules": [
+      {
+        "_key": "wallet-foundations",
+        "_type": "courseModule",
+        "description": "What crypto wallets are and how they evolved from physical money to self-custody.",
+        "key": "wallet-foundations",
+        "lessons": [
+          {
+            "_key": "lesson-giw-what-is-a-wallet",
+            "_ref": "lesson-giw-what-is-a-wallet",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-giw-wallet-evolution",
+            "_ref": "lesson-giw-wallet-evolution",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Wallet Foundations"
+      },
+      {
+        "_key": "wallet-security",
+        "_type": "courseModule",
+        "description": "Wallets as identity hubs and the threats every user must understand.",
+        "key": "wallet-security",
+        "lessons": [
+          {
+            "_key": "lesson-giw-wallets-beyond",
+            "_ref": "lesson-giw-wallets-beyond",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-giw-wallet-security",
+            "_ref": "lesson-giw-wallet-security",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Architecture and Security"
+      },
+      {
+        "_key": "advanced-protection",
+        "_type": "courseModule",
+        "description": "Multi-sig vaults, layered security, and DAO governance participation.",
+        "key": "advanced-protection",
+        "lessons": [
+          {
+            "_key": "lesson-giw-multisig-vaults",
+            "_ref": "lesson-giw-multisig-vaults",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-giw-dao-governance",
+            "_ref": "lesson-giw-dao-governance",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Advanced Protection and Governance"
+      }
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "greed-intro-wallets"
+    },
+    "sourceLocale": "en",
+    "tags": [
+      "keypairs-wallets",
+      "program-security",
+      "signers",
+      "solana-fundamentals"
+    ],
+    "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/2d8a973fa114cd8ab5380a662156e19e044cafd2827de01bca32b7c5632c4737.webp",
+    "title": "GREED Academy: Introduction to Wallets",
+    "trackId": 0,
+    "trackLevel": 0,
+    "xpPerLesson": 20,
+    "xpReward": 150
+  },
+  {
+    "_id": "course-greed-solana-semester-1",
+    "_type": "course",
+    "creator": "3WECquwCtcKVRYNWBPFWE28ag3b1CDKchLZPXxifAJzQ",
+    "creatorRewardXp": 30,
+    "description": "The first semester of the GREED Academy curriculum covering Solana fundamentals: staking and validators, on-chain governance, DeFi basics, hype and market psychology, wallet security, NFTs and communities, and practical DYOR skills for evaluating projects and collections.",
+    "difficulty": "beginner",
+    "duration": 9,
+    "minCompletionsForReward": 0,
+    "modules": [
+      {
+        "_key": "network-foundations",
+        "_type": "courseModule",
+        "description": "An introduction to the GREED Academy, staking mechanics, and on-chain governance.",
+        "key": "network-foundations",
+        "lessons": [
+          {
+            "_key": "lesson-gs1-welcome-to-greed-academy",
+            "_ref": "lesson-gs1-welcome-to-greed-academy",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs1-staking-and-validators",
+            "_ref": "lesson-gs1-staking-and-validators",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs1-governance",
+            "_ref": "lesson-gs1-governance",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Welcome and Network Foundations"
+      },
+      {
+        "_key": "markets-and-assets",
+        "_type": "courseModule",
+        "description": "DeFi fundamentals, hype and market psychology, and Solana wallet essentials.",
+        "key": "markets-and-assets",
+        "lessons": [
+          {
+            "_key": "lesson-gs1-defi-foundations",
+            "_ref": "lesson-gs1-defi-foundations",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs1-hype-and-market-psychology",
+            "_ref": "lesson-gs1-hype-and-market-psychology",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs1-wallets-and-keypairs",
+            "_ref": "lesson-gs1-wallets-and-keypairs",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Markets and Assets"
+      },
+      {
+        "_key": "ownership-and-research",
+        "_type": "courseModule",
+        "description": "NFTs and their communities, plus practical DYOR skills for evaluating tokens, projects, and collections.",
+        "key": "ownership-and-research",
+        "lessons": [
+          {
+            "_key": "lesson-gs1-nfts-and-communities",
+            "_ref": "lesson-gs1-nfts-and-communities",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs1-dyor-fundamentals",
+            "_ref": "lesson-gs1-dyor-fundamentals",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs1-dyor-project-research",
+            "_ref": "lesson-gs1-dyor-project-research",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Digital Ownership and Research"
+      }
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "greed-solana-semester-1"
+    },
+    "sourceLocale": "en",
+    "tags": [
+      "keypairs-wallets",
+      "program-security",
+      "solana-fundamentals",
+      "spl-tokens",
+      "token-metadata",
+      "transactions"
+    ],
+    "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/324cb5add2e7bf37fff8f79dbb3d8d3a4e3bf033d5688fdd4bf61f0e48905159.webp",
+    "title": "GREED Academy: Solana Foundations (Semester 1)",
+    "trackId": 0,
+    "trackLevel": 0,
+    "xpPerLesson": 20,
+    "xpReward": 200
+  },
+  {
+    "_id": "course-greed-solana-semester-2",
+    "_type": "course",
+    "creator": "3WECquwCtcKVRYNWBPFWE28ag3b1CDKchLZPXxifAJzQ",
+    "creatorRewardXp": 30,
+    "description": "An intermediate course building on Semester 1 foundations: wallet hygiene and burner wallets, digital asset standards on Solana, DAO governance models, advanced DeFi liquidity provision, perpetual futures trading, onchain explorers, stablecoins, and cross-chain bridging.",
+    "difficulty": "intermediate",
+    "duration": 8,
+    "minCompletionsForReward": 0,
+    "modules": [
+      {
+        "_key": "security-digital-assets",
+        "_type": "courseModule",
+        "description": "Advanced wallet security with burner wallets, digital asset standards on Solana, and DAO governance models.",
+        "key": "security-digital-assets",
+        "lessons": [
+          {
+            "_key": "lesson-gs2-wallet-hygiene",
+            "_ref": "lesson-gs2-wallet-hygiene",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs2-digital-assets",
+            "_ref": "lesson-gs2-digital-assets",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs2-governance-daos",
+            "_ref": "lesson-gs2-governance-daos",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Security and Digital Assets"
+      },
+      {
+        "_key": "advanced-defi",
+        "_type": "courseModule",
+        "description": "Deep-dive into DeFi liquidity provision, AMMs, CLMMs, and perpetual futures trading.",
+        "key": "advanced-defi",
+        "lessons": [
+          {
+            "_key": "lesson-gs2-defi-liquidity",
+            "_ref": "lesson-gs2-defi-liquidity",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs2-perpetual-futures",
+            "_ref": "lesson-gs2-perpetual-futures",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Advanced DeFi"
+      },
+      {
+        "_key": "onchain-tools-interop",
+        "_type": "courseModule",
+        "description": "Using blockchain explorers, understanding stablecoins, and cross-chain bridging.",
+        "key": "onchain-tools-interop",
+        "lessons": [
+          {
+            "_key": "lesson-gs2-onchain-explorers",
+            "_ref": "lesson-gs2-onchain-explorers",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs2-stablecoins",
+            "_ref": "lesson-gs2-stablecoins",
+            "_type": "reference",
+            "_weak": true
+          },
+          {
+            "_key": "lesson-gs2-cross-chain-bridging",
+            "_ref": "lesson-gs2-cross-chain-bridging",
+            "_type": "reference",
+            "_weak": true
+          }
+        ],
+        "title": "Onchain Tools and Interoperability"
+      }
+    ],
+    "slug": {
+      "_type": "slug",
+      "current": "greed-solana-semester-2"
+    },
+    "sourceLocale": "en",
+    "tags": [
+      "keypairs-wallets",
+      "program-security",
+      "solana-fundamentals",
+      "spl-tokens",
+      "token-metadata",
+      "transactions"
+    ],
+    "thumbnail": "https://uwblydrlnygscliz.public.blob.vercel-storage.com/content/5e891fdfaced6db7c25de586a6860d01e863dfc6d225566b2219d914c37dfb72.webp",
+    "title": "GREED Academy: Onchain Mastery (Semester 2)",
+    "trackId": 0,
+    "trackLevel": 0,
+    "xpPerLesson": 20,
+    "xpReward": 200
+  },
+  {
     "_id": "course-intro-web3-blockchain",
     "_type": "course",
     "creator": "Hc7Ww5QCkWZJXd3zGbnrodEEEoyfDrPQeJL8aMnrhuAz",
