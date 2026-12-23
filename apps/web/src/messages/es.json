@@ -272,7 +272,27 @@
     "pathsComingSoonTitle": "Las rutas de aprendizaje están en camino",
     "pathsComingSoonDescription": "Estamos creando recorridos guiados por el catálogo. Mientras tanto, explora todos los cursos en la pestaña Todos los Cursos.",
     "languageNotice": "Este curso aún no está disponible en {language}, así que estás leyendo el original en {source}.",
-    "availableIn": "Disponible en"
+    "availableIn": "Disponible en",
+    "collection": {
+      "title": "Colecciones",
+      "choose": "Elige con quién quieres aprender",
+      "by": "Por {authors}",
+      "courseCount": "{count, plural, one {# curso} other {# cursos}}",
+      "explore": "Explorar",
+      "backToAll": "Todas las colecciones",
+      "superteam-brasil": {
+        "name": "Superteam Brasil",
+        "description": "Los cursos propios de la Academy, desde tu primera transacción hasta programas Anchor en producción."
+      },
+      "greed-academy": {
+        "name": "GREED Academy",
+        "description": "Billeteras, tokens, NFTs y DeFi desde cero, además de un plan de estudios de Solana en dos semestres."
+      },
+      "partners": {
+        "name": "Socios",
+        "description": "Cursos de organizaciones que enseñan Solana con nosotros."
+      }
+    }
   },
   "lesson": {
     "content": "Contenido",

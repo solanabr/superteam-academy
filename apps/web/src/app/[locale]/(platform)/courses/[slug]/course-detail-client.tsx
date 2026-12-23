@@ -20,6 +20,7 @@ import { CurriculumPath } from "@/components/course/curriculum-path";
 import { ProgressBar } from "@/components/course/progress-bar";
 import { InstructorCard } from "@/components/course/instructor-card";
 import { createClient } from "@/lib/supabase/client";
+import { catalogHref, collectionForCourse } from "@/lib/courses/collections";
 import { findNextIncompleteLesson } from "@/lib/courses/continue-learning";
 import { ShareCourseButton } from "@/components/referrals/share-course-button";
 import { AuthModal } from "@/components/auth/auth-modal";
@@ -201,9 +202,9 @@ export function CourseDetailClient({
 
   return (
     <div className="space-y-6">
-      {/* Back to catalog */}
+      {/* Back to the course's collection; the preview goes to its own base */}
       <Link
-        href={linkBase}
+        href={hrefBase ?? catalogHref(locale, collectionForCourse(course._id))}
         className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-text-3 transition-colors hover:text-text"
       >
         <ArrowLeft size={16} weight="bold" />
