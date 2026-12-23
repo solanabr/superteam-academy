@@ -21,6 +21,7 @@ import { ProgressBar } from "@/components/course/progress-bar";
 import { InstructorCard } from "@/components/course/instructor-card";
 import { createClient } from "@/lib/supabase/client";
 import { catalogHref, collectionForCourse } from "@/lib/courses/collections";
+import { creditForCourse } from "@/lib/courses/course-credit";
 import { findNextIncompleteLesson } from "@/lib/courses/continue-learning";
 import { ShareCourseButton } from "@/components/referrals/share-course-button";
 import { AuthModal } from "@/components/auth/auth-modal";
@@ -250,6 +251,7 @@ export function CourseDetailClient({
                 <InstructorCard
                   creatorWallet={course.creator}
                   profile={instructorProfile}
+                  credit={creditForCourse(course._id)}
                 />
               )}
 

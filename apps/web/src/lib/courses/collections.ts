@@ -13,16 +13,28 @@ export const COLLECTION_IDS = [
 ] as const;
 export type CollectionId = (typeof COLLECTION_IDS)[number];
 
-/** Proper names, so they are not translated. */
-export const COLLECTION_AUTHORS: Record<CollectionId, readonly string[]> = {
-  "superteam-brasil": ["Superteam Brasil", "Kaue Kano", "David Potolski"],
-  "greed-academy": ["GREED Academy"],
-  partners: ["Forge College"],
+/**
+ * Art for a collection's card, front cover first. Course banners set their
+ * words to the left, which the card's fan cuts off, so these are centred.
+ * Only the front cover carries a word: the fan would slice one on the others.
+ * A collection without its own art shows its courses' banners.
+ */
+export const COLLECTION_COVERS: Partial<Record<CollectionId, string[]>> = {
+  "superteam-brasil": [
+    "/collections/superteam-brasil-1.webp",
+    "/collections/superteam-brasil-2.webp",
+    "/collections/superteam-brasil-3.webp",
+  ],
+  "greed-academy": [
+    "/collections/greed-academy-1.webp",
+    "/collections/greed-academy-2.webp",
+    "/collections/greed-academy-2.webp",
+  ],
 };
 
 const GREED_COURSE_PREFIX = "course-greed-";
 
-/** Add a partner's course here, and its name to `COLLECTION_AUTHORS`. */
+/** Add a partner's course here. */
 const PARTNER_COURSE_IDS: ReadonlySet<string> = new Set([
   "course-visao-geral-solana",
 ]);

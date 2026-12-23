@@ -7,7 +7,7 @@ import { ArrowRight } from "@phosphor-icons/react";
 import type { Course } from "@superteam-lms/types";
 import {
   catalogHref,
-  COLLECTION_AUTHORS,
+  COLLECTION_COVERS,
   type CollectionId,
 } from "@/lib/courses/collections";
 import { cn } from "@/lib/utils";
@@ -26,16 +26,15 @@ export function CollectionCard({ id, courses, style }: CollectionCardProps) {
   const t = useTranslations("courses");
   const locale = useLocale();
 
-  const covers = courses.slice(0, MAX_COVERS);
+  const covers =
+    COLLECTION_COVERS[id] ??
+    courses.slice(0, MAX_COVERS).map((c) => c.thumbnail || "/cover.png");
   const lessons = courses.reduce(
     (sum, c) =>
       sum + (c.modules ?? []).reduce((n, m) => n + (m.lessons?.length ?? 0), 0),
     0
   );
   const hours = Math.round(courses.reduce((sum, c) => sum + c.duration, 0));
-  const authors = new Intl.ListFormat(locale, { type: "conjunction" }).format(
-    COLLECTION_AUTHORS[id]
-  );
 
   return (
     <Link
@@ -48,15 +47,9 @@ export function CollectionCard({ id, courses, style }: CollectionCardProps) {
     >
       <div className="collection-stage" aria-hidden="true">
         <div className="collection-fan" data-count={covers.length}>
-          {covers.map((course) => (
-            <div key={course._id} className="collection-cover">
-              <Image
-                src={course.thumbnail || "/cover.png"}
-                alt=""
-                width={400}
-                height={225}
-                sizes="260px"
-              />
+          {covers.map((src, i) => (
+            <div key={i} className="collection-cover">
+              <Image src={src} alt="" width={400} height={225} sizes="260px" />
             </div>
           ))}
         </div>
@@ -69,7 +62,6 @@ export function CollectionCard({ id, courses, style }: CollectionCardProps) {
         <p id={`collection-${id}-desc`} className="collection-desc">
           {t(`collection.${id}.description`)}
         </p>
-        <p className="collection-authors">{t("collection.by", { authors })}</p>
         <div className="collection-foot">
           <div className="collection-stats">
             <strong className="collection-count">

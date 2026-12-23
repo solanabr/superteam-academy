@@ -192,3 +192,35 @@ describe("InstructorCard — verified author's X handle", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("InstructorCard — credited author", () => {
+  it("names the author with the partner badge instead of the wallet's profile", () => {
+    renderWithIntl(
+      <InstructorCard
+        creatorWallet={WALLET}
+        credit={{ name: "Marcos Crivelaro", verifiedKind: "partner" }}
+        profile={{
+          username: "academy",
+          displayName: "ST Academy",
+          verified: true,
+          verifiedKind: "superteam",
+          avatarUrl: null,
+          bio: "House account",
+          socialLinks: { github: "academy" },
+          xUsername: "academy",
+        }}
+      />
+    );
+
+    expect(screen.getByText("Marcos Crivelaro")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: messages.profile.verifiedPartner })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("img", { name: messages.profile.superteamMember })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("ST Academy")).not.toBeInTheDocument();
+    expect(screen.queryByText("House account")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});

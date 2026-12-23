@@ -276,7 +276,6 @@
     "collection": {
       "title": "Colecciones",
       "choose": "Elige con quién quieres aprender",
-      "by": "Por {authors}",
       "courseCount": "{count, plural, one {# curso} other {# cursos}}",
       "explore": "Explorar",
       "backToAll": "Todas las colecciones",

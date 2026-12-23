@@ -2591,14 +2591,14 @@
     animation-delay: calc(var(--i, 0) * 60ms);
   }
   .collection-card[data-collection="greed-academy"] {
+    --stage: #4a0d11;
+    --stage-shape: #74161c;
+    --stage-accent: #fff1f0;
+  }
+  .collection-card[data-collection="partners"] {
     --stage: #e3b93c;
     --stage-shape: #efd277;
     --stage-accent: #2c5a38;
-  }
-  .collection-card[data-collection="partners"] {
-    --stage: #d4653b;
-    --stage-shape: #e38a63;
-    --stage-accent: #f7ead2;
   }
   .collection-card:hover {
     transform: translateY(-3px);
@@ -2715,16 +2715,10 @@
   }
   .collection-desc {
     margin-top: 8px;
+    margin-bottom: 18px;
     font-size: 14px;
     line-height: 1.55;
     color: var(--text-2);
-  }
-  .collection-authors {
-    margin-top: 10px;
-    margin-bottom: 18px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text);
   }
   .collection-foot {
     display: flex;
