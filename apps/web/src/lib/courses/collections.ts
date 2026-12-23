@@ -37,6 +37,7 @@ const GREED_COURSE_PREFIX = "course-greed-";
 /** Add a partner's course here. */
 const PARTNER_COURSE_IDS: ReadonlySet<string> = new Set([
   "course-visao-geral-solana",
+  "course-intro-web3-blockchain",
 ]);
 
 /**

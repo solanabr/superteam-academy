@@ -11,6 +11,7 @@ describe("collectionForCourse", () => {
   it.each([
     ["course-greed-intro-defi", "greed-academy"],
     ["course-visao-geral-solana", "partners"],
+    ["course-intro-web3-blockchain", "partners"],
     ["course-solana-ai-kit", "superteam-brasil"],
     ["course-not-known-yet", "superteam-brasil"],
   ])("puts %s in %s", (id, expected) => {
