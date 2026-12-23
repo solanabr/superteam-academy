@@ -135,7 +135,7 @@ for (const viewport of PHONES) {
       context,
     }) => {
       await signInAsLearner(context);
-      await page.goto("/pt-BR/courses");
+      await page.goto("/pt-BR/courses?view=all");
       await signedInHeader(page);
       // The status rail only exists signed in, which makes this the longest row.
       await expect(

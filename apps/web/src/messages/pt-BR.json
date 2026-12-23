@@ -272,7 +272,26 @@
     "pathsComingSoonTitle": "As trilhas de aprendizado estão chegando",
     "pathsComingSoonDescription": "Estamos montando roteiros guiados pelo catálogo. Enquanto isso, veja todos os cursos na aba Todos os Cursos.",
     "languageNotice": "Este curso ainda não está disponível em {language}, então você está lendo o original em {source}.",
-    "availableIn": "Disponível em"
+    "availableIn": "Disponível em",
+    "collection": {
+      "title": "Coleções",
+      "choose": "Escolha com quem você quer aprender",
+      "courseCount": "{count, plural, one {# curso} other {# cursos}}",
+      "explore": "Explorar",
+      "backToAll": "Todas as coleções",
+      "superteam-brasil": {
+        "name": "Superteam Brasil",
+        "description": "Os cursos da própria Academy, da primeira transação a programas Anchor em produção."
+      },
+      "greed-academy": {
+        "name": "GREED Academy",
+        "description": "Carteiras, tokens, NFTs e DeFi desde o começo, além de um currículo de Solana em dois semestres."
+      },
+      "partners": {
+        "name": "Parceiros",
+        "description": "Cursos de organizações que ensinam Solana com a gente."
+      }
+    }
   },
   "lesson": {
     "content": "Conteúdo",

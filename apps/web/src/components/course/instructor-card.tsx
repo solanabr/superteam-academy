@@ -3,6 +3,7 @@
 import { useTranslations, useLocale } from "next-intl";
 import Link from "next/link";
 import { User, GithubLogo, DiscordLogo } from "@phosphor-icons/react";
+import type { CourseCredit } from "@/lib/courses/course-credit";
 import { truncateAddress } from "@/lib/utils";
 import {
   profileDisplayName,
@@ -21,6 +22,11 @@ interface InstructorCardProps {
    * wallet instead of a blank instructor section.
    */
   profile: PublicProfile | null;
+  /**
+   * The named author of a course published from someone else's wallet. It
+   * replaces the wallet's profile entirely, and has no profile page to link.
+   */
+  credit?: CourseCredit | null;
 }
 
 /**
@@ -31,13 +37,15 @@ interface InstructorCardProps {
  */
 export function InstructorCard({
   creatorWallet,
-  profile,
+  profile: walletProfile,
+  credit,
 }: InstructorCardProps) {
+  const profile = credit ? null : walletProfile;
   const t = useTranslations("courses");
   const locale = useLocale();
   const socials = profile?.socialLinks;
   // Editorial name when an admin has set one, generated username otherwise.
-  const name = profile ? profileDisplayName(profile) : null;
+  const name = credit?.name ?? (profile ? profileDisplayName(profile) : null);
   // X is not in this row: a verified author's X sits next to the badge.
   const hasSocials = Boolean(socials && (socials.github || socials.discord));
 
@@ -63,7 +71,12 @@ export function InstructorCard({
       <div className="min-w-0">
         <p className="font-display text-[13px] font-bold">
           {t("courseBy")}{" "}
-          {profile && name ? (
+          {credit ? (
+            <>
+              <span className="text-text">{credit.name}</span>
+              <VerifiedBadge kind={credit.verifiedKind} className="ml-1" />
+            </>
+          ) : profile && name ? (
             <>
               {/* The LINK still uses `username`: it is unique and route-safe,
                   which a free-text display name is not. */}
