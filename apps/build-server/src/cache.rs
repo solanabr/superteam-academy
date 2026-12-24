@@ -34,16 +34,16 @@ impl BuildCache {
         }
     }
 
+    /// The cache key of a request's files. The length of each path and content goes before
+    /// its bytes, so the key also holds where each one starts and ends.
     pub fn hash_files(files: &Files) -> [u8; 32] {
         let mut sorted: Vec<_> = files.iter().collect();
         sorted.sort_by(|a, b| a[0].cmp(&b[0]));
 
         let mut hasher = Sha256::new();
-        for [path, content] in &sorted {
-            hasher.update(path.as_bytes());
-            hasher.update(b"\0");
-            hasher.update(content.as_bytes());
-            hasher.update(b"\0");
+        for text in sorted.into_iter().flatten() {
+            hasher.update((text.len() as u64).to_le_bytes());
+            hasher.update(text.as_bytes());
         }
         hasher.finalize().into()
     }
@@ -123,6 +123,19 @@ mod tests {
         assert_ne!(
             BuildCache::hash_files(&files_a),
             BuildCache::hash_files(&files_b)
+        );
+    }
+
+    #[test]
+    fn hash_changes_with_the_split_into_files() {
+        let two_files = vec![
+            ["/src/lib.rs".into(), "X".into()],
+            ["/src/m.rs".into(), "Y".into()],
+        ];
+        let one_file = vec![["/src/lib.rs".into(), "X\0/src/m.rs\0Y".into()]];
+        assert_ne!(
+            BuildCache::hash_files(&two_files),
+            BuildCache::hash_files(&one_file)
         );
     }
 
