@@ -2688,11 +2688,22 @@
   .collection-fan[data-count="1"] .collection-cover {
     transform: rotate(-3deg);
   }
+  .collection-fan[data-count="2"] .collection-cover:nth-child(1) {
+    transform: translate(-11%, 10px) rotate(-3deg);
+  }
+  .collection-fan[data-count="2"] .collection-cover:nth-child(2) {
+    transform: translate(15%, -14px) rotate(6deg) scale(0.9);
+  }
   .collection-card:hover .collection-cover:nth-child(2) {
     transform: translate(-27%, -10px) rotate(-10deg) scale(0.9);
   }
   .collection-card:hover .collection-cover:nth-child(3) {
     transform: translate(27%, -10px) rotate(10deg) scale(0.9);
+  }
+  .collection-card:hover
+    .collection-fan[data-count="2"]
+    .collection-cover:nth-child(2) {
+    transform: translate(20%, -16px) rotate(8deg) scale(0.9);
   }
   .collection-card:hover .collection-fan[data-count="1"] .collection-cover {
     transform: rotate(0deg);
