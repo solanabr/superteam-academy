@@ -634,6 +634,42 @@ fn the_depth_counts_each_closure_and_loop_after_a_pattern() {
     }
 }
 
+/// Each rule of `tokens::scan`, on a few tokens whose depth is counted by hand. In a run,
+/// each token is one level deeper than the token before it.
+#[test]
+fn each_rule_of_the_depth_count_holds() {
+    let cases = [
+        ("a b c", 3, "each token of a run counts"),
+        ("(a b)", 3, "a group adds one level to the tokens in it"),
+        ("a; b c d", 3, "`;` ends a run"),
+        ("a, b c d", 3, "`,` ends a run"),
+        ("a < b, c d", 6, "`,` in `<..>` ends no run"),
+        ("a < b > c, d e", 6, "`,` after `<..>` ends a run"),
+        ("a < b -> c, d e", 9, "the `>` of `->` closes no `<`"),
+        ("a | b, c d", 6, "`,` after `|` ends no run"),
+        ("a => b c d", 3, "`=>` ends a run"),
+        ("a | b => c, d e f g h i", 6, "a `,` after `=>` ends a run"),
+        ("{} a b c", 3, "a `{..}` before a name ends a run"),
+        ("{} # b c", 3, "a `{..}` before `#` ends a run"),
+        ("{} - b c", 4, "a `{..}` before an operator ends no run"),
+        ("{} else b c", 4, "a `{..}` before `else` ends no run"),
+        ("{} as b c", 4, "a `{..}` before `as` ends no run"),
+        ("{} in b c", 4, "a `{..}` before `in` ends no run"),
+        ("{} where b c", 4, "a `{..}` before `where` ends no run"),
+        ("a < {} b c d", 6, "a `{..}` in `<..>` ends no run"),
+        ("a | {} b c d", 6, "a `{..}` after `|` ends no run"),
+    ];
+    let wrong: Vec<String> = cases
+        .iter()
+        .map(|(source, depth, rule)| (source, depth, rule, depth_of(source)))
+        .filter(|(_, depth, _, counted)| counted != *depth)
+        .map(|(source, depth, rule, counted)| {
+            format!("{rule}: `{source}` counts {counted}, not {depth}")
+        })
+        .collect();
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// A fixed-seed random sequence (xorshift64).
 struct Random(u64);
 
