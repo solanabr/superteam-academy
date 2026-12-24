@@ -618,6 +618,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/solana-ai-kit/assets/banner.webp",
+    "sha256": "10529327d1c7d0a65f73cb5c0a352211603126a84536975c8250a14fa7c37057",
+    "size": 34936
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/mastering-anchor-v2/lessons/m02-l2/assets/v03-annotated-code.webp",
     "sha256": "10c98a3ace01ef45b54bf2bde4d951f30d30393efb9b299447a18e106cbaf68b",
     "size": 71608
@@ -688,13 +695,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/mastering-anchor-v2/assets/banner.webp",
-    "sha256": "125aa5070a39197c2154db1343c82413565a5e630a8b3ef138761ba5eabefb26",
-    "size": 177552
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/solana-payments-commerce/lessons/m03-l3/assets/v02-flowchart.webp",
     "sha256": "12669514c373b4f797885b2b17f54b546b197a6f70184e14884279e6c25c1843",
     "size": 68090
@@ -733,13 +733,6 @@
     "path": "courses/rust-ts-fundamentals/lessons/m01-l1/assets/v01-diagram.webp",
     "sha256": "13b292a7ff0ec15681547af317c8d577c5888160a1944b792ee9f57d665713c0",
     "size": 44026
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
-    "path": "courses/digital-assets/assets/banner.webp",
-    "sha256": "13e4eac6bb418358a5905a77bb246c050c48ede85447e96d7496a80580cbf92b",
-    "size": 143370
   },
   {
     "contentType": "image/webp",
@@ -1027,6 +1020,13 @@
     "path": "courses/greed-solana-semester-2/lessons/digital-assets/assets/v02-metaplex-core-vs-traditional.webp",
     "sha256": "1ac854b3163356c5a523a60b81e9ed324eec8dfda7c0ed050adb0d1cffc491ce",
     "size": 41156
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/greed-intro-defi/assets/banner.webp",
+    "sha256": "1acbb5009b5f1c80ead5b4ddad6f53b019932fd6c383fe2c2da1434e76f01581",
+    "size": 88166
   },
   {
     "contentType": "image/webp",
@@ -1479,6 +1479,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/solana-speedrun/assets/banner.webp",
+    "sha256": "273fb98810de1f8e182ca1d4c90e82a4bf52f95548b7edf970984250dc067027",
+    "size": 35952
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/digital-assets/lessons/m05-l1-dex-allowlist-artifact/assets/v07-annotated-code.webp",
     "sha256": "274d6c126bf7b4175c74e2ed15ccdcda0720cc1fc3aaedd7c6ef198a62faca0d",
     "size": 75654
@@ -1696,13 +1703,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/greed-intro-wallets/assets/banner.webp",
-    "sha256": "2d8a973fa114cd8ab5380a662156e19e044cafd2827de01bca32b7c5632c4737",
-    "size": 28774
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/btc-to-sol-evolution/lessons/a-market-with-no-marketmaker/assets/v03-chart.webp",
     "sha256": "2e2c205cfedf02e1bdad6ca0705cbc3558f4699613b2c374e2ac246d416664c3",
     "size": 58046
@@ -1829,13 +1829,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/intro-web3-blockchain/assets/banner.webp",
-    "sha256": "31aeebaaac353fe7304a5ad931ec59a3d8ea7648deb8860a74fcf526829daaff",
-    "size": 45286
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/rust-ts-fundamentals/lessons/m10-l1/assets/v07-table.webp",
     "sha256": "31eae3411facf3b492708d105144da86f51bea97703faf3193303e8622e91720",
     "size": 74944
@@ -1853,13 +1846,6 @@
     "path": "courses/solana-payments-commerce/lessons/m02-l1/assets/v06-timeline.webp",
     "sha256": "322320755f1e9acf077ac15d9997def035791fd5d053e97b4c4dd501c55b3b24",
     "size": 41274
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
-    "path": "courses/greed-solana-semester-1/assets/banner.webp",
-    "sha256": "324cb5add2e7bf37fff8f79dbb3d8d3a4e3bf033d5688fdd4bf61f0e48905159",
-    "size": 30272
   },
   {
     "contentType": "image/webp",
@@ -2172,6 +2158,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/digital-assets/assets/banner.webp",
+    "sha256": "3a39985aa280e5f724bff416430c05be0d0c6e313f0af3a012ecd219fc1a99d2",
+    "size": 28322
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/btc-to-sol-evolution/lessons/your-first-solana-program/assets/v10-flowchart.webp",
     "sha256": "3a527210a852811ce0d84778d3d78eace1f65a2f3f4e6d5693049db777929a9c",
     "size": 43316
@@ -2259,6 +2252,13 @@
     "path": "courses/greed-intro-tokens/lessons/mint-first-token/assets/v01-cli-minting-steps.webp",
     "sha256": "3d69bd8aef26467d9772c7e742d3c5f71129ca59bf207adad46e488a1c298e60",
     "size": 39234
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/greed-solana-semester-2/assets/banner.webp",
+    "sha256": "3d91e2affe73c0b7e127559d02c3eb30df52c6970adacd29ef3ffd419df8d0e1",
+    "size": 87350
   },
   {
     "contentType": "image/webp",
@@ -2438,9 +2438,9 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/rust-ts-fundamentals/assets/banner.webp",
-    "sha256": "42eecc4f97fe457c439637e55f773cb3ab028f24244762c20b5b3a99f086fa77",
-    "size": 196412
+    "path": "courses/solana-hackathon-expert/assets/banner.webp",
+    "sha256": "433d4dc4e52998a4362d24044b50e339935bc9d8969d238af7803cf13adc2515",
+    "size": 30640
   },
   {
     "contentType": "image/webp",
@@ -2802,13 +2802,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/greed-intro-defi/assets/banner.webp",
-    "sha256": "4ba345f03373949d4865fddcb4332d664e6741253b4e162e70c1516e72595039",
-    "size": 25066
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/mastering-anchor-v2/lessons/m04-l1/assets/v02-comparison.webp",
     "sha256": "4bab4b98f69022665414dbeda73b29a27d43d164c7e492055df454113ce2d223",
     "size": 71242
@@ -2896,13 +2889,6 @@
     "path": "courses/mastering-anchor-v2/lessons/m05-l3/assets/v07-comparison.webp",
     "sha256": "4ef0312f7d8facfc338ca16ebf600cfdd4e819bcac0e9a43704077dfc81109da",
     "size": 57672
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
-    "path": "courses/solana-payments-commerce/assets/banner.webp",
-    "sha256": "4ef28e87c710413352c25a8a77ad3b3d3a8473cc084d9a4538b52948883060d4",
-    "size": 143530
   },
   {
     "contentType": "image/webp",
@@ -3502,13 +3488,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/greed-solana-semester-2/assets/banner.webp",
-    "sha256": "5e891fdfaced6db7c25de586a6860d01e863dfc6d225566b2219d914c37dfb72",
-    "size": 33470
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/solana-payments-commerce/lessons/m06-l1/assets/v01-diagram.webp",
     "sha256": "5eaefa7a876159281324c5b7f8a1adcb2bdd25f75f02d21b62c5cbf9cd7333cc",
     "size": 44524
@@ -3806,6 +3785,13 @@
     "path": "courses/mastering-anchor-v2/lessons/m04-l1/assets/v07-comparison.webp",
     "sha256": "66127e8da0d77bf3f45e0122743d25039382b432dc2ffc6450c3877120eb3aac",
     "size": 63488
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/greed-solana-semester-1/assets/banner.webp",
+    "sha256": "66352ff251b4e6a6b2dff17b37924eb12a52f55c004cae2dbf197c4e832b1bef",
+    "size": 86304
   },
   {
     "contentType": "image/webp",
@@ -5406,6 +5392,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/btc-to-sol-evolution/assets/banner.webp",
+    "sha256": "960390bd8568542921f3aeab6704f7669314c6a02f4000e22fe24effe8e99f92",
+    "size": 30008
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/digital-assets/lessons/m06-l3-token-metadata-legacy/assets/v08-diagram.webp",
     "sha256": "960d6454e26c0ac0013bfaecc8474f8d250dd24a629a77b4b61c319eccb90813",
     "size": 68450
@@ -5612,6 +5605,13 @@
     "path": "courses/mastering-anchor-v2/lessons/m10-l4/assets/v08-table.webp",
     "sha256": "9b411d6f7996a65300d4f2bc01547a08b23de1394075dd0979e2aa95e8ba1d18",
     "size": 51730
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/rust-ts-fundamentals/assets/banner.webp",
+    "sha256": "9b9262e510aa47dbbeae95f61f564c2e2177f203de527adbb9fb54b84e6a5476",
+    "size": 25638
   },
   {
     "contentType": "image/webp",
@@ -6158,6 +6158,13 @@
     "path": "courses/rust-ts-fundamentals/lessons/m04-l1/assets/v03-diagram.webp",
     "sha256": "ad925cf2f66684a301674a0b49e8ea5a150b8ea2432cd3b92d74b27952d83c6d",
     "size": 62006
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/pilula-solana-superteam/assets/banner.webp",
+    "sha256": "adb6c7a0de798971447c0de161d48db462284600d2b30715db5957949b7a7b18",
+    "size": 28104
   },
   {
     "contentType": "image/webp",
@@ -6981,13 +6988,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/solana-speedrun/assets/banner.webp",
-    "sha256": "c2fec3063c434607e652d5684af9c94e05df0260e7fe3011d17bdbea2ed056db",
-    "size": 153248
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/visao-geral-solana/l10n/en/lessons/fluxo-de-transacoes-e-modelo-de-processamento/assets/v01-pipeline-submissao-e-validacao.webp",
     "sha256": "c30b9608be7dcc7b16137966d6fa69f2e226f82567bedd04fa36050160ce1621",
     "size": 530602
@@ -7023,13 +7023,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/solana-ai-kit/assets/banner.webp",
-    "sha256": "c3b44f498bd88ccad8589cf8561d4e7fd2f2b25803f34986f6a4cec7ed86101e",
-    "size": 28382
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/intro-web3-blockchain/lessons/defi-servicos-financeiros-digitais/assets/card-aula-14.webp",
     "sha256": "c3b6a40c2a3f00b918be70ac97eacb706eb095cd9886cc9690a902051a651700",
     "size": 51130
@@ -7047,13 +7040,6 @@
     "path": "courses/digital-assets/lessons/m10-l1-capstone-choose-primitive/assets/v05-annotated-code.webp",
     "sha256": "c3e796383fb25a04ce8b6bb6b43638fd13c3af771cf877ca62b535d50beb12c7",
     "size": 59202
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
-    "path": "courses/greed-intro-tokens/assets/banner.webp",
-    "sha256": "c3eb45d489ae440cdc0cd909646c4a1c5b19369528cb2ce248fe4e04984df0cc",
-    "size": 30062
   },
   {
     "contentType": "image/webp",
@@ -7576,6 +7562,20 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/greed-intro-nfts/assets/banner.webp",
+    "sha256": "d0f1672752d2399da7ca22dd6c65c0b36868722c38778e928b19882d50e0f154",
+    "size": 89780
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/greed-intro-wallets/assets/banner.webp",
+    "sha256": "d0f4421b824f66c82c700061fd5a4d407a12a91914ef1dafd7c26a61250130ad",
+    "size": 91382
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/mastering-anchor-v2/lessons/m10-l1/assets/v04-annotated-code.webp",
     "sha256": "d160f9892c51c1329372964a57582e08e8f5e2fbbe421029acdb15a62de2bc59",
     "size": 65604
@@ -7982,13 +7982,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/pilula-solana-superteam/assets/banner.webp",
-    "sha256": "dcd61958ef8763df004b8eac96bd18464c554a8965544b3a7a87f1c71b70b8f5",
-    "size": 108852
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/mastering-anchor-v2/lessons/m07-l3/assets/v01-comparison.webp",
     "sha256": "dd37978898b7c22d91c72d826418e0ddd6963ce8e2611997f45a5a5b27286c33",
     "size": 62554
@@ -8265,13 +8258,6 @@
     "path": "courses/digital-assets/lessons/m08-l2-launchpad-landscape/assets/v04-annotated-code.webp",
     "sha256": "e45c37c551f356f904b695b6c78d225abc0f0ec4ce5f42cd0565bebec2b2e8ce",
     "size": 60908
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
-    "path": "courses/solana-hackathon-expert/assets/banner.webp",
-    "sha256": "e47934ff7173f7f22e92495854ddd5268fc8b120c7e41f6937945d665c2f73f6",
-    "size": 78634
   },
   {
     "contentType": "image/webp",
@@ -8598,13 +8584,6 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
-    "path": "courses/btc-to-sol-evolution/assets/banner.webp",
-    "sha256": "ed9740f6ea99a8d6f9b39863c9dda7a802d908f3b3e53b76fab0aeb85e5480a2",
-    "size": 186412
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
     "path": "courses/digital-assets/lessons/m07-l2-reading-assets-das/assets/v06-timeline.webp",
     "sha256": "edf18780c820122cb8dc0e7f294d580456dcaeaf3124cdf8bab4ef0c9bed7684",
     "size": 60676
@@ -8920,6 +8899,13 @@
   {
     "contentType": "image/webp",
     "ext": "webp",
+    "path": "courses/solana-payments-commerce/assets/banner.webp",
+    "sha256": "f5f73c3fd2b6af32a961a0bc498fe5fb0a2f26e9b78f5e0c26427afe360a537a",
+    "size": 34492
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
     "path": "courses/greed-solana-semester-2/lessons/wallet-hygiene/assets/v02-multisig-flow.webp",
     "sha256": "f6c1e8a1ef7c4306d22001e216addad3fac916a3b036e92ec5933ee95ff2a1c3",
     "size": 28090
@@ -8930,6 +8916,13 @@
     "path": "courses/solana-payments-commerce/lessons/m06-l2/assets/v06-comparison.webp",
     "sha256": "f6debd906453a3bdc1ea3c3e1b69c126b5b697f960847b51c25f57527e23f156",
     "size": 48448
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/intro-web3-blockchain/assets/banner.webp",
+    "sha256": "f7110d3c072903cfdb29cdd0eca9443ccadffc4e2ceabb23d62d20fc7224abf9",
+    "size": 56450
   },
   {
     "contentType": "image/webp",
@@ -8986,6 +8979,13 @@
     "path": "courses/intro-web3-blockchain/lessons/quem-constroi-o-ecossistema/assets/card-aula-9.webp",
     "sha256": "f8a1f40d21cfea2b45fc2eedb5880561038ed79e6796d808e23d25105122eeb6",
     "size": 58034
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/mastering-anchor-v2/assets/banner.webp",
+    "sha256": "f8f6882dc396f03fced31d5825e77231afb9c208e397807064b62bbfcb923235",
+    "size": 29122
   },
   {
     "contentType": "image/webp",
@@ -9077,6 +9077,13 @@
     "path": "courses/digital-assets/lessons/m10-l1-capstone-choose-primitive/assets/v08-diagram.webp",
     "sha256": "fac5659df42e372bfb692be06a3893e556f7b49967392932671eb3c20eaacfbd",
     "size": 68134
+  },
+  {
+    "contentType": "image/webp",
+    "ext": "webp",
+    "path": "courses/greed-intro-tokens/assets/banner.webp",
+    "sha256": "faf054f45fca63ee2dc8c1a3d110a87bca114936273035926bd0c8fbaa6b047f",
+    "size": 91568
   },
   {
     "contentType": "image/webp",
@@ -9210,13 +9217,6 @@
     "path": "courses/visao-geral-solana/lessons/compromissos-de-projeto-e-caracteristicas-distintivas/assets/v01-throughput-vs-descentralizacao.webp",
     "sha256": "feb05ffcd6b826cc8009de3b49bd31970ee8b047975650a7456f2e181e99663b",
     "size": 100680
-  },
-  {
-    "contentType": "image/webp",
-    "ext": "webp",
-    "path": "courses/greed-intro-nfts/assets/banner.webp",
-    "sha256": "fec121c6c8626eaab1b22053f902b3e470d4bf261c84b922d0bac173b3f9a9fb",
-    "size": 28254
   },
   {
     "contentType": "image/webp",
